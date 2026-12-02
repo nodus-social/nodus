@@ -237,12 +237,20 @@ Two things genuinely differ on podman, both because of rootless crun:
   Dockerfile from `docker compose config`. `LAB_DOCKER_BUILD_ARGS` still applies
   (split the same way) and the `nodus.pins` label is still stamped, so
   `check-pins.sh` reads the same label on either engine.
-- **Exec.** Every exec through the docker API — `docker exec`,
-  `docker compose exec` — fails the same way, because crun writes
-  `oom_score_adj` when it starts the exec process. `podman exec` works.
-  `common.sh` provides `container_exec`, which calls `podman exec` when the
-  engine is podman and `docker exec` otherwise. Call sites address containers by
-  `container_name` (every lab service pins one) instead of by compose service.
+- **Exec.** `docker exec` and `docker compose exec` fail with that same crun
+  error, and on this host `podman exec` fails with it too — but only against
+  containers the **docker-compatible API** created (`docker run`, `docker
+  compose up`). The API service runs in the user session, whose
+  `OOMScoreAdjust` is 200; podman refuses to lower a container to the requested
+  0 and raises it instead (`Requested oom_score_adj=0 is lower than the current
+  one, changing to 200` in `journalctl --user -u podman.service`), and crun then
+  cannot write `/proc/self/oom_score_adj` for the exec process. A container
+  started by the podman CLI (`podman run`, and therefore podman-compose) carries
+  oom 0 and accepts exec from either client. `common.sh` provides
+  `container_exec`, which calls `podman exec` when the engine is podman and
+  `docker exec` otherwise; call sites address containers by `container_name`
+  (every lab service pins one) instead of by compose service. On a stack that
+  `docker compose up` created, `container_exec` cannot work — see below.
 
 **Container identity.** `CONTAINER_USER` is who a container runs as, which
 decides who owns files written into the checkout. On a docker daemon it is the
@@ -252,22 +260,26 @@ the other way round: the container's root *is* the host user, and container uid
 `CONTAINER_USER` is therefore `0:0`, and `e2e.sh`, `load.sh`, `ci.sh` and
 `dev.sh` use it for `--user` and for `chown`.
 
-**What does not work:** containers started by `podman-compose` (the Python tool)
-are invisible to `docker compose`. podman-compose does not write the
-`com.docker.compose.oneoff=False` label that compose filters on, so
-`docker compose ps` is empty and `docker compose exec` answers
-`service "caddy" is not running` even while `podman ps` shows the stack
-healthy. Let the scripts own the stack instead: stop the podman-compose stack
-once without dropping volumes, then start it through `up.sh`:
+**What does not work:** the two tools are each blind to the other's containers,
+and only one of them produces a stack whose exec path works.
 
-```sh
-podman-compose -p nodus-lab -f integration/compose.yml down  # containers and network, volumes stay
-integration/scripts/up.sh
-```
+- Containers started by `podman-compose` (the Python tool) are invisible to
+  `docker compose`: podman-compose does not write the
+  `com.docker.compose.oneoff=False` label compose filters on, so
+  `docker compose ps` is empty and `docker compose exec` answers
+  `service "caddy" is not running` even while `podman ps` shows the stack
+  healthy. Those containers *are* reachable by `podman exec`.
+- Containers started by `docker compose up` are visible to the scripts and carry
+  the compose labels, but reject every exec with the crun `oom_score_adj` error,
+  so `up.sh` gets as far as `ca.sh export` and stops there (`caddy did not
+  publish .../root.crt within 60s`), because that export reads the root through
+  `container_exec`.
 
-Containers created by `docker compose` carry the label, so the scripts see them
-from then on. A `docker compose build` is never expected to work rootless —
-that is the BuildKit failure above.
+Measured on this host (podman 6.2.0, buildah 1.46.1, crun 1.31):
+`docker compose up` → `podman exec` exit 126; `podman run` → `podman exec` exit
+0. Until the service's oom setting is changed, a lab that has to be exec'd into
+must be created by the podman CLI. A `docker compose build` is never expected to
+work rootless — that is the BuildKit failure above.
 
 ## The e2e harness
 

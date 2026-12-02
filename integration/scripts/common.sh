@@ -42,10 +42,13 @@ case ${DOCKER_HOST:-/var/run/docker.sock} in
 esac
 export CONTAINER_USER CONTAINER_ENGINE
 
-# Runs a command inside a running container, addressed by container_name. The one API
-# call rootless podman cannot serve is exec: crun dies on
-# `write to /proc/self/oom_score_adj: Permission denied`, so `docker exec` and
-# `docker compose exec` both fail against these containers while `podman exec` works.
+# Runs a command inside a running container, addressed by container_name. crun dies on
+# `write to /proc/self/oom_score_adj: Permission denied` for every exec through the docker
+# API, so `docker exec` and `docker compose exec` fail against these containers. `podman
+# exec` is not a cure by itself: it fails the same way against a container that the docker
+# API created, because podman raises such a container's oom_score_adj to the API service's
+# own (200) and crun then cannot lower it. It does work against containers the podman CLI
+# created, which is what podman-compose produces. README's engine section states the split.
 # Every lab service pins a container_name, so no compose service lookup is needed.
 container_exec() {
     if [ "$CONTAINER_ENGINE" = podman ]; then
