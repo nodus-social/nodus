@@ -18,6 +18,7 @@
 set -eu
 
 SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 REPO_DIR=$(unset CDPATH; cd -- "$INTEGRATION_DIR/.." && pwd)
@@ -81,8 +82,9 @@ printf 'args              %s\n' "$*"
 
 docker volume create "$NODE_MODULES_VOLUME" >/dev/null
 
-# The volume is created root-owned; the suite runs as the invoking user so the
-# report and test-results land on the host with the right owner.
+# The volume is created root-owned; the suite runs as $CONTAINER_USER (see common.sh:
+# the identity that lands files in the checkout as this user, which differs between a
+# docker daemon and rootless podman) so the report gets the right owner.
 docker run --rm --user 0:0 \
 	-v "$NODE_MODULES_VOLUME:/mnt" \
 	--entrypoint sh \
@@ -94,7 +96,7 @@ docker run --rm --user 0:0 \
 docker run --rm --init \
 	--network host \
 	--ipc host \
-	--user "$(id -u):$(id -g)" \
+	--user "$CONTAINER_USER" \
 	-v "$REPO_DIR:/work" \
 	-v "$NODE_MODULES_VOLUME:/work/integration/e2e/node_modules" \
 	-w /work/integration/e2e \

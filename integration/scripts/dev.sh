@@ -27,6 +27,7 @@
 set -euo pipefail
 
 SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 REPO_DIR=$(unset CDPATH; cd -- "$INTEGRATION_DIR/.." && pwd)
@@ -169,7 +170,7 @@ require_infra() {
     wait_tcp "$DB_PORT" "postgres"
     wait_tcp "$VALKEY_PORT" "valkey"
     password=$(env_value NODUS_DB_PASSWORD)
-    if ! docker exec -e PGPASSWORD="$password" nodus-lab-postgres \
+    if ! container_exec -e PGPASSWORD="$password" nodus-lab-postgres \
         psql -h 127.0.0.1 -U nodus -d nodus -tAc 'select 1' >/dev/null 2>&1; then
         die "postgres rejects NODUS_DB_PASSWORD from integration/.env
   The named volume keeps the role password from the run that created it, so a

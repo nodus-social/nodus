@@ -14,6 +14,7 @@
 set -eu
 
 SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 CA_DIR="$INTEGRATION_DIR/state/ca"
@@ -34,7 +35,7 @@ caddy_running() {
 # The running caddy's root on stdout. Fails while the authority is not written
 # yet, which is the first second of a fresh volume.
 running_root() {
-    compose exec -T caddy cat "$CADDY_ROOT" 2>/dev/null
+    container_exec nodus-lab-caddy cat "$CADDY_ROOT" 2>/dev/null
 }
 
 # Docker creates a directory in place of a bind-mounted file that does not

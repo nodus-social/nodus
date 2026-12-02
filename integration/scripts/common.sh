@@ -13,6 +13,56 @@ INTEGRATION_DIR=$(
 COMPOSE_FILE="$INTEGRATION_DIR/compose.yml"
 PROJECT=nodus-lab
 
+# The engine is podman on this host: rootless, with the docker-compatible socket up as a
+# user unit. Every script here speaks the docker CLI, and that CLI reaches podman through
+# DOCKER_HOST, so the only thing to decide is which socket. An explicit DOCKER_HOST always
+# wins; otherwise prefer the running docker daemon, and fall back to the user's podman
+# socket when there is none. Checked once, so a script fails on its first command rather
+# than half way through with the box's own message.
+if [ -z "${DOCKER_HOST:-}" ] && [ ! -S /var/run/docker.sock ]; then
+    podman_socket="/run/user/$(id -u)/podman/podman.sock"
+    if [ -S "$podman_socket" ]; then
+        DOCKER_HOST="unix://$podman_socket"
+        export DOCKER_HOST
+    fi
+fi
+
+# Who a container runs as, which decides who owns the files it writes into the checkout.
+# A docker daemon needs the invoking uid spelled out or the report lands owned by root.
+# Rootless podman is the other way round: the container's root IS this user, and its uid
+# 1000 is a mapped subuid that cannot write this user's files at all — so container root
+# is the identity that lands files here as the right owner.
+CONTAINER_USER="$(id -u):$(id -g)"
+CONTAINER_ENGINE=docker
+case ${DOCKER_HOST:-/var/run/docker.sock} in
+*podman*)
+    CONTAINER_USER=0:0
+    CONTAINER_ENGINE=podman
+    ;;
+esac
+export CONTAINER_USER CONTAINER_ENGINE
+
+# Runs a command inside a running container, addressed by container_name. The one API
+# call rootless podman cannot serve is exec: crun dies on
+# `write to /proc/self/oom_score_adj: Permission denied`, so `docker exec` and
+# `docker compose exec` both fail against these containers while `podman exec` works.
+# Every lab service pins a container_name, so no compose service lookup is needed.
+container_exec() {
+    if [ "$CONTAINER_ENGINE" = podman ]; then
+        podman exec "$@"
+    else
+        docker exec "$@"
+    fi
+}
+
+# CONTAINER_ENGINE is what build.sh picks the builder with. It is podman here because
+# `docker compose build` hands the build to buildx, whose BuildKit container cannot run
+# under rootless crun: it dies with `crun: write to /proc/self/oom_score_adj: Permission
+# denied`, and every compose build then fails before it compiles anything. buildah's
+# builder runs rootless without that container, so build.sh uses `podman build` when
+# this is podman and compose's builder otherwise. Everything that is not a build is a
+# docker CLI call to the API and works the same on both engines.
+
 compose() {
     docker compose --project-name "$PROJECT" \
         --env-file "$INTEGRATION_DIR/.env" \
@@ -102,6 +152,22 @@ assert_own_project() {
             --format '{{ index .Config.Labels "com.docker.compose.project.config_files" }}' \
             "$id" 2>/dev/null || true)
         case ",$files," in
+        *",$expected,"*) continue ;;
+        esac
+        # podman-compose records config_files relative to the project's working_dir
+        # (`compose.yml`); the docker daemon records an absolute path. Resolve the
+        # relative form before refusing, so this checkout is still recognised when the
+        # stack was created by podman-compose, and a foreign checkout still is not.
+        workdir=$(docker inspect \
+            --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' \
+            "$id" 2>/dev/null || true)
+        resolved=$(printf '%s\n' "$files" | tr ',' '\n' | while IFS= read -r file; do
+            case $file in
+            /*) printf '%s\n' "$file" ;;
+            *) printf '%s\n' "$workdir/$file" ;;
+            esac
+        done)
+        case ",$(printf '%s' "$resolved" | paste -sd, -)," in
         *",$expected,"*) ;;
         *)
             printf 'refusing to reset: container %s belongs to %s, not %s\n' \
@@ -162,7 +228,7 @@ source_meta_features() {
 # The API's own answer, asked over its own socket inside the network. Same origin, but
 # nothing between it and the process: this is what the route table should be handing back.
 fetch_meta_direct() {
-    compose exec -T nodus-api curl -fsS http://127.0.0.1:3000/api/v1/meta
+    container_exec nodus-lab-api curl -fsS http://127.0.0.1:3000/api/v1/meta
 }
 
 # Prints what one image was built from, for the line next to the handshake.

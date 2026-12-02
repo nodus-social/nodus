@@ -23,6 +23,9 @@ REPO=$(
 )
 IMAGE=${CADDY_IMAGE:-caddy:2.6.2-alpine}
 NAME=${NAME:-nodus-precompressed-check}
+# For container_exec: `docker exec` cannot enter containers on rootless podman.
+# shellcheck source=common.sh disable=SC1091
+. "$REPO/integration/scripts/common.sh"
 if [ -z "${PORT:-}" ]; then
   for candidate in $(shuf -i 19000-29000 -n 10); do
     if ! (exec 3<>"/dev/tcp/127.0.0.1/$candidate") 2>/dev/null; then
@@ -89,11 +92,11 @@ start_caddy() {
 
 # Validate is exactly what release-100.sh runs before it swaps the file in.
 validate() {
-  docker exec "$NAME" caddy validate --config /etc/caddy/Caddyfile 2>&1 | sed 's/^/   /'
+  container_exec "$NAME" caddy validate --config /etc/caddy/Caddyfile 2>&1 | sed 's/^/   /'
 }
 
 reload() {
-  docker exec "$NAME" caddy reload --config /etc/caddy/Caddyfile --force 2>&1 | sed 's/^/   /'
+  container_exec "$NAME" caddy reload --config /etc/caddy/Caddyfile --force 2>&1 | sed 's/^/   /'
 }
 
 # Only the listener line is rewritten: the site block's address implies TLS, and a

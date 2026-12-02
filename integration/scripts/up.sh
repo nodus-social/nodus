@@ -6,6 +6,7 @@
 set -eu
 
 SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 skip_build=0
@@ -66,7 +67,7 @@ done
 assert_meta_contract "http://localhost:${port}/api/v1/meta"
 
 printf 'waiting for Postgres ...\n'
-compose exec -T postgres pg_isready -U nodus -d nodus >/dev/null
+container_exec nodus-lab-postgres pg_isready -U nodus -d nodus >/dev/null
 
 printf '\nnodus-lab is up\n'
 printf '  URL              http://localhost:%s\n' "$port"

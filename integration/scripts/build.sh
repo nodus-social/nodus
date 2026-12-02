@@ -20,16 +20,19 @@
 # ten-minute image build is a slow way to learn that two pins disagree. Pass
 # LAB_SKIP_PIN_CHECK=1 to skip it.
 #
-# LAB_DOCKER_BUILD_ARGS appends extra arguments to `docker compose build`
+# LAB_DOCKER_BUILD_ARGS appends extra arguments to the build command
 # (word-split, so `--build-arg A=1 --build-arg B=2` works). CI uses it to pass
 # builder options without editing this script. Empty by default: the command is
-# then exactly `docker compose build`, unchanged.
+# then exactly `docker compose build`, unchanged. Under podman it is passed to
+# `podman build` (see common.sh: compose's builder is buildx/BuildKit, whose
+# container cannot start under rootless crun).
 set -eu
 
 SCRIPT_DIR=$(
     unset CDPATH
     cd -- "$(dirname -- "$0")" && pwd
 )
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 usage() {
@@ -121,10 +124,11 @@ materialise_pinned_context() {
 
 if [ "${LAB_BUILD_FROM_WORKTREE:-0}" = 1 ]; then
     printf 'LAB_BUILD_FROM_WORKTREE=1: building the working trees, not the pinned commits\n' >&2
-    export NODUS_BUILD_CONTEXT=$(
+    build_root=$(
         unset CDPATH
         cd -- "$INTEGRATION_DIR/.." && pwd
     )
+    export NODUS_BUILD_CONTEXT=$build_root
     export NODUS_DOCKERFILE=integration/Dockerfile.server
     export NODUS_DOCKERFILE_WEB=integration/Dockerfile.web
 else
@@ -140,7 +144,36 @@ fi
 
 # Unquoted on purpose: this is a whitespace-separated argument list.
 extra_build_args=${LAB_DOCKER_BUILD_ARGS:-}
+no_cache_flag=
 if [ -n "$no_cache" ]; then
+    no_cache_flag=--no-cache
+fi
+
+# buildah's builder instead of compose's buildx path. The image tags, contexts and
+# Dockerfiles are read back from the compose file, so this path cannot drift from what
+# `compose up` expects; the two unique images (server, web) are built once even though
+# three services reference them.
+build_with_podman() {
+    printf 'building nodus-lab images with podman%s ...\n' "${no_cache:+ without cache}"
+    tab=$(printf '\t')
+    compose config --format json |
+        jq -r '.services[] | select(.build != null) |
+            [.image, .build.context, .build.dockerfile] | @tsv' |
+        sort -u |
+        while IFS="$tab" read -r image context dockerfile; do
+            case $dockerfile in
+            /*) file=$dockerfile ;;
+            *) file="$context/$dockerfile" ;;
+            esac
+            printf '  %s\n' "$image"
+            # shellcheck disable=SC2086
+            podman build -t "$image" -f "$file" $no_cache_flag $extra_build_args "$context"
+        done
+}
+
+if [ "$CONTAINER_ENGINE" = podman ]; then
+    build_with_podman
+elif [ -n "$no_cache" ]; then
     printf 'building nodus-lab images without cache ...\n'
     # shellcheck disable=SC2086
     compose build --no-cache $extra_build_args

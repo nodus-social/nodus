@@ -17,6 +17,7 @@ SCRIPT_DIR=$(
     unset CDPATH
     cd -- "$(dirname -- "$0")" && pwd
 )
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 PEERS_FILE="$INTEGRATION_DIR/compose.peers.yml"
@@ -194,7 +195,7 @@ nodus_login_token() { # email password
 # --- Mastodon ---------------------------------------------------------------
 
 mastodon_account_exists() {
-    peer_compose exec -T mastodon \
+    container_exec nodus-lab-mastodon \
         bundle exec rails runner \
         "exit(Account.local.where(username: '$MASTODON_ACCOUNT').exists? ? 0 : 1)" \
         >/dev/null 2>&1
@@ -207,7 +208,7 @@ mastodon_token() { # -> token on stdout, diagnostics on stderr
     # `unsupported_grant_type` (HTTP 400). There is no headless browser in this
     # lab, so the token is issued the way Mastodon's own tests do: an
     # application plus an access token for alice, created through the model.
-    peer_compose exec -T mastodon bundle exec rails runner "
+    container_exec nodus-lab-mastodon bundle exec rails runner "
         app = Doorkeeper::Application.find_or_create_by!(name: 'nodus-lab-peers') do |a|
           a.redirect_uri = 'urn:ietf:wg:oauth:2.0:oob'
           a.scopes = 'read write follow'
@@ -226,7 +227,7 @@ seed_mastodon() {
     if mastodon_account_exists; then
         printf '  account already exists\n'
     else
-        peer_compose exec -T mastodon bundle exec bin/tootctl accounts create \
+        container_exec nodus-lab-mastodon bundle exec bin/tootctl accounts create \
             "$MASTODON_ACCOUNT" \
             --email "$MASTODON_ACCOUNT@mastodon.test" \
             --confirmed \
@@ -236,7 +237,7 @@ seed_mastodon() {
     # there is no --password. Set the password through the model so the value
     # stored in .env is the one the UI login uses. The password is no longer an
     # OAuth credential in 4.6 (the grant is gone, see mastodon_token).
-    peer_compose exec -T mastodon bundle exec rails runner \
+    container_exec nodus-lab-mastodon bundle exec rails runner \
         "Account.find_local('$MASTODON_ACCOUNT').user.update!(password: '$(mastodon_password)', approved: true)" \
         >/dev/null
 

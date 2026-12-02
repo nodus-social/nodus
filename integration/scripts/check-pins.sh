@@ -21,6 +21,7 @@ SCRIPT_DIR=$(
     unset CDPATH
     cd -- "$(dirname -- "$0")" && pwd
 )
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 if [ ! -f "$INTEGRATION_DIR/.env" ]; then

@@ -48,6 +48,12 @@ REPO_DIR=$(
 WORKFLOW="$REPO_DIR/.github/workflows/ci.yml"
 LOG_DIR="$REPO_DIR/integration/.act"
 
+# The outer engine is whichever one the docker CLI reaches (the docker daemon, or rootless
+# podman's compatible socket), and CONTAINER_USER is the identity that owns files written
+# into the checkout on that engine. `run_act` still hands act the dind host explicitly.
+# shellcheck source=common.sh disable=SC1091
+. "$SCRIPT_DIR/common.sh"
+
 # Cargo's registry and git checkouts live in the image's /usr/local/cargo and
 # die with the job container; only target/ survives, because --bind mounts the
 # checkout at its own host path. Point CARGO_HOME into that bind instead, so a
@@ -209,13 +215,16 @@ reclaim_workspace() {
     for rel in "${RECLAIM_PATHS[@]}"; do
         path="$REPO_DIR/$rel"
         [ -e "$path" ] || continue
+        # CONTAINER_USER, not the invoking uid: under rootless podman the host user is
+        # the container's root, and container uid 1000 is a subuid that would own the
+        # files instead.
         docker run --rm -v "$path:/t" alpine:latest \
-            chown -R "$(id -u):$(id -g)" /t
+            chown -R "$CONTAINER_USER" /t
         reclaimed+=("$rel")
     done
     if [ "${#reclaimed[@]}" -gt 0 ]; then
-        printf 'reclaimed root-owned writes as %s:%s: %s\n' \
-            "$(id -u)" "$(id -g)" "${reclaimed[*]}"
+        printf 'reclaimed root-owned writes as %s: %s\n' \
+            "$CONTAINER_USER" "${reclaimed[*]}"
     fi
 }
 

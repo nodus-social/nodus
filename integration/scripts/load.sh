@@ -18,7 +18,7 @@ SCRIPT_DIR=$(
     unset CDPATH
     cd -- "$(dirname -- "$0")" && pwd
 )
-# shellcheck source=common.sh
+# shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 LOAD_DIR="$INTEGRATION_DIR/load"
@@ -55,12 +55,12 @@ die() {
 db_password() { env_value NODUS_DB_PASSWORD; }
 
 psql_load() {
-    PGPASSWORD=$(db_password) docker exec -i "$PG_CONTAINER" \
+    PGPASSWORD=$(db_password) container_exec -i "$PG_CONTAINER" \
         psql -U nodus -d nodusload -v ON_ERROR_STOP=1 -q -tA "$@"
 }
 
 valkey_cli() {
-    docker exec -i "$VALKEY_CONTAINER" valkey-cli --no-auth-warning \
+    container_exec -i "$VALKEY_CONTAINER" valkey-cli --no-auth-warning \
         -a "$(env_value VALKEY_PASSWORD)" "$@"
 }
 
@@ -73,13 +73,13 @@ valkey_cli() {
 # database.
 create_database() {
     local present
-    present=$(docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -tAc \
+    present=$(container_exec -i "$PG_CONTAINER" psql -U postgres -d postgres -tAc \
         "SELECT 1 FROM pg_database WHERE datname = 'nodusload'")
     if [ "$present" = "1" ]; then
         printf 'database nodusload already exists\n'
         return 0
     fi
-    docker exec -i "$PG_CONTAINER" psql -U postgres -d postgres -q -c \
+    container_exec -i "$PG_CONTAINER" psql -U postgres -d postgres -q -c \
         'CREATE DATABASE nodusload OWNER nodus'
     printf 'created database nodusload\n'
 }
@@ -226,7 +226,7 @@ ensure_media_fixture() {
     local digest size
     digest=$(sha256sum "$fixture" | cut -d' ' -f1)
     size=$(stat -c %s "$fixture")
-    docker exec -i nodus-load-media-worker sh -c \
+    container_exec -i nodus-load-media-worker sh -c \
         "cat > /var/lib/nodus/media/$digest" <"$fixture"
     printf '%s %s\n' "$digest" "$size"
 }
@@ -292,7 +292,7 @@ sample_start() {
     (
         while :; do
             printf '%s\t' "$(date +%s%3N)"
-            PGPASSWORD=$(db_password) docker exec -i "$PG_CONTAINER" psql -U nodus \
+            PGPASSWORD=$(db_password) container_exec -i "$PG_CONTAINER" psql -U nodus \
                 -d nodusload -tA -F ' ' -c "
                 SELECT
                   (SELECT count(*) FROM pg_stat_activity
@@ -332,7 +332,7 @@ run_k6() {
     sample_start "$name"
     set +e
     docker run --rm --network host \
-        --user "$(id -u):$(id -g)" \
+        --user "$CONTAINER_USER" \
         -v "$LOAD_DIR:/load" \
         "$K6_IMAGE" run \
         --summary-export "/load/out/$name.json" \

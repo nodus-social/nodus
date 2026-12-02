@@ -204,18 +204,70 @@ Two escape hatches:
 - `LAB_BUILD_FROM_WORKTREE=1 integration/scripts/build.sh` builds the
   superproject root as it stands, for testing uncommitted work.
 - `LAB_DOCKER_BUILD_ARGS="--build-arg NAME=value ..."` appends arguments to the
-  `docker compose build` invocation (word-split). Empty by default, so the
-  command stays exactly `docker compose build`.
+  build invocation (word-split): `docker compose build`, or each `podman build`
+  under podman (see below). Empty by default, so the command stays exactly
+  `docker compose build`.
 
 Cargo builds **without `--locked`**: `nodus-backend/Cargo.lock` predates the
 `sdk`/`server-sdk` pins and `--locked` fails before compiling. Resolution
 happens inside the image layer and the lock file is not committed back.
 
-Requirements: Docker with BuildKit, ~6 GB of free disk for the two images, and
-network access on the first build (crates.io, trunk and wasm-opt release
-archives). The builder stages are `rust:1-bookworm`; the web bundle stage adds
-node 22 and trunk 0.21.14, and pins wasm-opt to `version_123` (the tool trunk
-downloads by default is newer than bookworm's glibc allows).
+Requirements: Docker with BuildKit or rootless podman, ~6 GB of free disk for
+the two images, and network access on the first build (crates.io, trunk and
+wasm-opt release archives). The builder stages are `rust:1-bookworm`; the web
+bundle stage adds node 22 and trunk 0.21.14, and pins wasm-opt to `version_123`
+(the tool trunk downloads by default is newer than bookworm's glibc allows).
+
+## The engine: rootless podman
+
+The scripts speak the docker CLI and reach either engine through it.
+`scripts/common.sh` picks the socket once, in this order: an explicit
+`DOCKER_HOST`, then `/var/run/docker.sock` if that socket exists, then the
+user's docker-compatible podman socket at
+`/run/user/$(id -u)/podman/podman.sock`. `CONTAINER_ENGINE` records which one
+answered.
+
+Two things genuinely differ on podman, both because of rootless crun:
+
+- **Builds.** `docker compose build` hands the build to buildx, whose BuildKit
+  container cannot start rootless: it dies with
+  `crun: write to /proc/self/oom_score_adj: Permission denied: OCI permission
+  denied` before compiling anything. `build.sh` therefore runs `podman build`
+  per image that has a `build:` stanza, taking image name, context and
+  Dockerfile from `docker compose config`. `LAB_DOCKER_BUILD_ARGS` still applies
+  (split the same way) and the `nodus.pins` label is still stamped, so
+  `check-pins.sh` reads the same label on either engine.
+- **Exec.** Every exec through the docker API — `docker exec`,
+  `docker compose exec` — fails the same way, because crun writes
+  `oom_score_adj` when it starts the exec process. `podman exec` works.
+  `common.sh` provides `container_exec`, which calls `podman exec` when the
+  engine is podman and `docker exec` otherwise. Call sites address containers by
+  `container_name` (every lab service pins one) instead of by compose service.
+
+**Container identity.** `CONTAINER_USER` is who a container runs as, which
+decides who owns files written into the checkout. On a docker daemon it is the
+invoking `$(id -u):$(id -g)`, or reports land owned by root. Rootless podman is
+the other way round: the container's root *is* the host user, and container uid
+1000 is a mapped subuid that cannot write the checkout at all. Under podman
+`CONTAINER_USER` is therefore `0:0`, and `e2e.sh`, `load.sh`, `ci.sh` and
+`dev.sh` use it for `--user` and for `chown`.
+
+**What does not work:** containers started by `podman-compose` (the Python tool)
+are invisible to `docker compose`. podman-compose does not write the
+`com.docker.compose.oneoff=False` label that compose filters on, so
+`docker compose ps` is empty and `docker compose exec` answers
+`service "caddy" is not running` even while `podman ps` shows the stack
+healthy. Let the scripts own the stack instead: stop the podman-compose stack
+once without dropping volumes, then start it through `up.sh`:
+
+```sh
+podman-compose -p nodus-lab -f integration/compose.yml down  # containers and network, volumes stay
+integration/scripts/up.sh
+```
+
+Containers created by `docker compose` carry the label, so the scripts see them
+from then on. A `docker compose build` is never expected to work rootless —
+that is the BuildKit failure above.
 
 ## The e2e harness
 
