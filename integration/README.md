@@ -65,8 +65,8 @@ integration/scripts/up.sh --skip-build && integration/scripts/seed.sh
 `reset.sh` refuses to run when a `nodus-lab` container was not created by this
 checkout's `compose.yml` (it inspects
 `com.docker.compose.project.config_files`), and every script pins
-`--project-name nodus-lab`. There is no `docker compose down -v` in the scripts:
-the only destructive command is `compose down --volumes` behind that guard.
+`--project-name nodus-lab`. There is no bare `compose down -v` anywhere: the only
+destructive command is the driver's `down --volumes` behind that guard.
 
 ## The lab CA
 
@@ -220,12 +220,30 @@ bundle stage adds node 22 and trunk 0.21.14, and pins wasm-opt to `version_123`
 
 ## The engine: rootless podman
 
-The scripts speak the docker CLI and reach either engine through it.
-`scripts/common.sh` picks the socket once, in this order: an explicit
+`scripts/common.sh` picks the engine once, from the socket: an explicit
 `DOCKER_HOST`, then `/var/run/docker.sock` if that socket exists, then the
 user's docker-compatible podman socket at
 `/run/user/$(id -u)/podman/podman.sock`. `CONTAINER_ENGINE` records which one
-answered.
+answered, and it decides two things a docker-only script would get wrong.
+
+**The compose client.** On a docker daemon it is `docker compose`. On podman it
+is `podman-compose`, because `docker compose` creates containers through the
+docker-compatible API and those containers cannot be exec'd into (see below).
+`podman compose` is not an alternative: it only execs the docker compose plugin
+(`podman compose version` prints `Executing external compose provider
+/usr/libexec/docker/cli-plugins/docker-compose`), so it takes the same API path.
+`compose_project` in `scripts/common.sh` is the one place the choice is made;
+`scripts/common.sh` warns once and falls back to `docker compose` when
+`podman-compose` is not installed. The driver is passed `--in-pod=false` so each
+service gets its own network namespace, as under docker; podman-compose's
+default is one pod per project, where services share loopback and a service name
+such as `postgres` would not resolve.
+
+Everything that must reach a container goes through `engine`, which is the
+engine's own CLI (`podman` or `docker`). Reads that the API answers correctly —
+`image inspect`, listing containers by label, and the client-side
+`docker compose config` parse — still use the docker CLI, through the
+`compose_model` reader for the last one.
 
 Two things genuinely differ on podman, both because of rootless crun:
 
@@ -260,26 +278,28 @@ the other way round: the container's root *is* the host user, and container uid
 `CONTAINER_USER` is therefore `0:0`, and `e2e.sh`, `load.sh`, `ci.sh` and
 `dev.sh` use it for `--user` and for `chown`.
 
-**What does not work:** the two tools are each blind to the other's containers,
-and only one of them produces a stack whose exec path works.
+**Why the split matters, measured:** only a stack the podman CLI created can be
+exec'd into, and only the multi-container podman CLI stack is the lab. On this
+host (podman 6.2.0, buildah 1.46.1, crun 1.31, docker compose v5.8.0):
 
-- Containers started by `podman-compose` (the Python tool) are invisible to
-  `docker compose`: podman-compose does not write the
-  `com.docker.compose.oneoff=False` label compose filters on, so
-  `docker compose ps` is empty and `docker compose exec` answers
-  `service "caddy" is not running` even while `podman ps` shows the stack
-  healthy. Those containers *are* reachable by `podman exec`.
-- Containers started by `docker compose up` are visible to the scripts and carry
-  the compose labels, but reject every exec with the crun `oom_score_adj` error,
-  so `up.sh` gets as far as `ca.sh export` and stops there (`caddy did not
-  publish .../root.crt within 60s`), because that export reads the root through
-  `container_exec`.
+```sh
+podman exec nodus-lab-caddy true          # docker compose stack: exit 126
+podman exec nodus-lab-caddy true          # podman-compose stack: exit 0
+docker compose -p nodus-lab ... ps        # podman-compose stack: prints nothing
+docker ps --filter label=com.docker.compose.project=nodus-lab   # sees all 10
+```
 
-Measured on this host (podman 6.2.0, buildah 1.46.1, crun 1.31):
-`docker compose up` → `podman exec` exit 126; `podman run` → `podman exec` exit
-0. Until the service's oom setting is changed, a lab that has to be exec'd into
-must be created by the podman CLI. A `docker compose build` is never expected to
-work rootless — that is the BuildKit failure above.
+So a `docker compose up` stack fails `up.sh` at `ca.sh export` (`caddy did not
+publish .../root.crt within 60s`), because that export reads the root through
+`container_exec`. The scripts therefore never create containers with
+`docker compose` on podman. `docker compose` remains unable to list a
+podman-compose stack (it prints nothing and exits 0), so inspect a running lab
+with `podman ps`, `podman-compose -p nodus-lab ... ps`, or the scripts. The
+`com.docker.compose.project` label is still written by podman-compose, which is
+what `reset.sh`'s guard and every `--filter` in the scripts rely on.
+
+A `docker compose build` is never expected to work rootless — that is the
+BuildKit failure above.
 
 ## The e2e harness
 
@@ -504,8 +524,8 @@ follow-direction proofs from running today.
    `localStorage` OAuth session is the working path. `/api/session` also rejects
    loopback hosts.
 5. **`scan`, `prune` and `calc` have no healthcheck.** They expose gRPC only.
-   `docker compose ps` shows them running, and `up.sh` waits on the API, the
-   origin and Postgres instead.
+   `podman ps` shows them running, and `up.sh` waits on the API, the origin and
+   Postgres instead.
 6. **Port 8080 is not free on this machine**, hence 18080 here. On a clean host
    the default is 8080 and `LAB_BASE_URL` is unnecessary.
 7. **`cargo build --locked` is unavailable** and the `server-sdk` pin is
@@ -515,10 +535,11 @@ follow-direction proofs from running today.
 ## Troubleshooting
 
 ```sh
-docker compose -p nodus-lab --env-file integration/.env -f integration/compose.yml ps
-docker compose -p nodus-lab --env-file integration/.env -f integration/compose.yml logs -f nodus-api
+podman-compose -p nodus-lab --env-file integration/.env -f integration/compose.yml ps
+podman-compose -p nodus-lab --env-file integration/.env -f integration/compose.yml logs -f nodus-api
+podman ps --filter name=nodus-lab    # docker compose cannot see this stack
 curl -s http://localhost:18080/api/v1/healthz
-docker restart nodus-lab-feed        # one role at a time, by design
+podman restart nodus-lab-feed        # one role at a time, by design
 ```
 
 If `up.sh` times out, the usual causes are the port being taken (change

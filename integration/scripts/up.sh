@@ -78,6 +78,6 @@ printf '  in-network       http://nodus:8080\n'
 printf '  admin login      %s / %s\n' \
     "$(env_value NODUS_BOOTSTRAP_EMAIL)" "$(env_value NODUS_BOOTSTRAP_PASSWORD)"
 printf '  seed users       integration/scripts/seed.sh (ada, grace)\n'
-printf '  logs             docker compose -p %s logs -f\n' "$PROJECT"
+printf '  logs             %s -p %s logs -f\n' "$COMPOSE_DRIVER" "$PROJECT"
 printf '  stop             integration/scripts/down.sh\n'
 printf '  reset (volumes)  integration/scripts/reset.sh\n'

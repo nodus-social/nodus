@@ -7,7 +7,7 @@
 # Compares each lab image's `nodus.pins` label (stamped at build time from
 # `git ls-tree HEAD`, see up.sh) against the pins this checkout records now, and names
 # every submodule that disagrees. Nothing is built, pulled or started: it only reads
-# `docker image inspect` and the superproject's gitlinks.
+# `image inspect` and the superproject's gitlinks.
 #
 # Images built before the label existed carry none, and a `LAB_BUILD_FROM_WORKTREE=1`
 # build carries `worktree`. Neither can be verified against a pin. For the unlabelled
@@ -37,13 +37,13 @@ unverified=0
 # shellcheck disable=SC2046
 [ "$#" -gt 0 ] || set -- $(lab_images)
 for image in "$@"; do
-    if ! created=$(docker image inspect --format '{{.Created}}' "$image" 2>/dev/null); then
+    if ! created=$(engine image inspect --format '{{.Created}}' "$image" 2>/dev/null); then
         printf '  %-24s not built\n' "$image"
         unverified=1
         continue
     fi
     built=$(printf '%s' "$created" | sed 's/T/ /; s/\..*//')
-    pin_label=$(docker image inspect \
+    pin_label=$(engine image inspect \
         --format '{{ index .Config.Labels "nodus.pins" }}' "$image" 2>/dev/null || true)
     submodules=$(lab_image_submodules "$image")
 

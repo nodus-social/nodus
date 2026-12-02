@@ -32,8 +32,7 @@ MASTODON_ACCOUNT=alice
 MISSKEY_ACCOUNT=alice
 
 peer_compose() {
-    docker compose --project-name "$PROJECT" \
-        --env-file "$INTEGRATION_DIR/.env" \
+    compose_project "$PROJECT" \
         --file "$COMPOSE_FILE" \
         --file "$PEERS_FILE" "$@"
 }
@@ -651,7 +650,7 @@ report_failure_logs() {
 
 cmd_up() {
     ensure_peer_env
-    if ! docker network inspect "$PROJECT" >/dev/null 2>&1; then
+    if ! engine network inspect "$PROJECT" >/dev/null 2>&1; then
         printf 'core lab network %s is missing; starting the core stack\n' "$PROJECT"
         "$SCRIPT_DIR/up.sh" --skip-build
     fi
@@ -678,10 +677,13 @@ cmd_up() {
 
 cmd_down() {
     ensure_peer_env
-    peer_compose rm -sf \
-        mastodon mastodon-sidekiq mastodon-setup \
-        misskey misskey-files-init \
-        mastodon-db mastodon-redis misskey-db misskey-redis >/dev/null 2>&1 || true
+    # podman-compose has no `rm`, and its `down <service>` skips the services named
+    # on the command line, so the peer containers are removed by their pinned names.
+    engine rm -f \
+        nodus-lab-mastodon nodus-lab-mastodon-sidekiq nodus-lab-mastodon-setup \
+        nodus-lab-misskey nodus-lab-misskey-files-init \
+        nodus-lab-mastodon-db nodus-lab-mastodon-redis \
+        nodus-lab-misskey-db nodus-lab-misskey-redis >/dev/null 2>&1 || true
     printf 'peer containers removed; named peer volumes kept (reset.sh removes them)\n'
 }
 

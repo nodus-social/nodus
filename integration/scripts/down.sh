@@ -19,6 +19,6 @@ compose down --remove-orphans
 # peer image. Core volumes are untouched.
 for volume in nodus-lab-mastodon-db nodus-lab-mastodon-system \
     nodus-lab-misskey-db nodus-lab-misskey-files; do
-    docker volume rm "$volume" >/dev/null 2>&1 || true
+    engine volume rm "$volume" >/dev/null 2>&1 || true
 done
 printf 'nodus-lab stopped; volumes kept (integration/scripts/reset.sh drops them)\n'

@@ -14,8 +14,10 @@ COMPOSE_FILE="$INTEGRATION_DIR/compose.yml"
 PROJECT=nodus-lab
 
 # The engine is podman on this host: rootless, with the docker-compatible socket up as a
-# user unit. Every script here speaks the docker CLI, and that CLI reaches podman through
-# DOCKER_HOST, so the only thing to decide is which socket. An explicit DOCKER_HOST always
+# user unit. The docker CLI reaches it through DOCKER_HOST, so the first thing to decide is
+# which socket. `engine` below is the matching real CLI — `docker` or `podman` — because
+# some operations the docker-compatible API gets wrong, exec above all, only work through
+# podman's own CLI. An explicit DOCKER_HOST always
 # wins; otherwise prefer the running docker daemon, and fall back to the user's podman
 # socket when there is none. Checked once, so a script fails on its first command rather
 # than half way through with the box's own message.
@@ -42,31 +44,83 @@ case ${DOCKER_HOST:-/var/run/docker.sock} in
 esac
 export CONTAINER_USER CONTAINER_ENGINE
 
-# Runs a command inside a running container, addressed by container_name. crun dies on
-# `write to /proc/self/oom_score_adj: Permission denied` for every exec through the docker
-# API, so `docker exec` and `docker compose exec` fail against these containers. `podman
-# exec` is not a cure by itself: it fails the same way against a container that the docker
-# API created, because podman raises such a container's oom_score_adj to the API service's
-# own (200) and crun then cannot lower it. It does work against containers the podman CLI
-# created, which is what podman-compose produces. README's engine section states the split.
-# Every lab service pins a container_name, so no compose service lookup is needed.
-container_exec() {
-    if [ "$CONTAINER_ENGINE" = podman ]; then
-        podman exec "$@"
+# Which compose client drives the stack.
+#
+# `docker compose` creates containers through the engine's docker-compatible API, and
+# `podman compose` is not an alternative: it execs the docker compose plugin, so it takes
+# the same path (measured here: `podman compose version` prints
+# "Executing external compose provider /usr/libexec/docker/cli-plugins/docker-compose").
+# Containers born that way cannot be exec'd into on this host. The user's podman service
+# runs at OOMScoreAdjust=200, API-created containers inherit 200, and crun cannot write
+# that value for an exec process: every `podman exec` on such a container dies with
+# `crun: write to /proc/self/oom_score_adj: Permission denied` (exit 126). Containers that
+# the podman CLI created accept exec fine, so on podman the driver is podman-compose,
+# which drives the CLI. A docker daemon keeps `docker compose`, the only client that
+# speaks to it.
+COMPOSE_DRIVER=docker
+if [ "$CONTAINER_ENGINE" = podman ]; then
+    if command -v podman-compose >/dev/null 2>&1; then
+        COMPOSE_DRIVER=podman-compose
     else
-        docker exec "$@"
+        printf 'warning: podman-compose is missing; falling back to docker compose,\n' >&2
+        printf '         whose containers cannot be exec-ed on this host.\n' >&2
+    fi
+fi
+
+# The engine's own CLI. Everything that has to reach a container, rather than the
+# engine's API, goes through here; the API fault above is why.
+engine() {
+    if [ "$CONTAINER_ENGINE" = podman ]; then
+        podman "$@"
+    else
+        docker "$@"
     fi
 }
 
-# CONTAINER_ENGINE is what build.sh picks the builder with. It is podman here because
-# `docker compose build` hands the build to buildx, whose BuildKit container cannot run
-# under rootless crun: it dies with `crun: write to /proc/self/oom_score_adj: Permission
-# denied`, and every compose build then fails before it compiles anything. buildah's
-# builder runs rootless without that container, so build.sh uses `podman build` when
-# this is podman and compose's builder otherwise. Everything that is not a build is a
-# docker CLI call to the API and works the same on both engines.
+# Runs a command inside a running container, addressed by container_name. It uses the
+# engine CLI, not the docker API: see COMPOSE_DRIVER for the fault that makes an
+# API-created container unexecutable. Every lab service pins a container_name, so no
+# compose service lookup is needed.
+container_exec() {
+    engine exec "$@"
+}
+
+# CONTAINER_ENGINE is also what build.sh picks the builder with. It is podman here
+# because `docker compose build` hands the build to buildx, whose BuildKit container
+# cannot run under rootless crun (same oom_score_adj fault), and every compose build then
+# fails before it compiles anything. buildah's builder runs rootless without that
+# container, so build.sh uses `podman build` when this is podman and compose's builder
+# otherwise.
+
+# Runs the compose client against one project. The file flags belong to the caller: dev.sh
+# and peers.sh layer a second file over compose.yml instead of replacing it.
+compose_project() {
+    project=$1
+    shift
+    case $COMPOSE_DRIVER in
+    podman-compose)
+        # --in-pod=false gives every service its own network namespace, as under docker
+        # compose. podman-compose's default is one pod per project, where all services
+        # share loopback and neither a service name nor a published port belongs to one
+        # container.
+        podman-compose --in-pod=false --project-name "$project" \
+            --env-file "$INTEGRATION_DIR/.env" "$@"
+        ;;
+    *)
+        docker compose --project-name "$project" \
+            --env-file "$INTEGRATION_DIR/.env" "$@"
+        ;;
+    esac
+}
 
 compose() {
+    compose_project "$PROJECT" --file "$COMPOSE_FILE" "$@"
+}
+
+# Reads the compose model (image list, resolved config). `config` is a client-side parse
+# in both clients, so it needs no engine, but podman-compose's `config` supports neither
+# `--images` nor `--format json`; the docker CLI reads the model for both drivers.
+compose_model() {
     docker compose --project-name "$PROJECT" \
         --env-file "$INTEGRATION_DIR/.env" \
         --file "$COMPOSE_FILE" "$@"
@@ -237,12 +291,12 @@ fetch_meta_direct() {
 # Prints what one image was built from, for the line next to the handshake.
 print_image_pin() {
     image=$1
-    if ! created=$(docker image inspect --format '{{.Created}}' "$image" 2>/dev/null); then
+    if ! created=$(engine image inspect --format '{{.Created}}' "$image" 2>/dev/null); then
         printf '  image            %s is not built\n' "$image"
         return 0
     fi
     built=$(printf '%s' "$created" | sed 's/T/ /; s/\..*//')
-    pin_label=$(docker image inspect \
+    pin_label=$(engine image inspect \
         --format '{{ index .Config.Labels "nodus.pins" }}' "$image" 2>/dev/null || true)
     case $pin_label in
     worktree)
@@ -279,7 +333,11 @@ lab_image_submodules() {
 # Prints ` sub@sha (<date>)` for every pin committed after the given image timestamp.
 pins_newer_than() {
     created=$1
-    created_epoch=$(date -d "$created" +%s 2>/dev/null || true)
+    # The two engines format `.Created` differently: docker answers RFC 3339
+    # (`2026-12-02T09:56:27.043Z`), podman adds a zone and a unit name
+    # (`2026-12-02 09:56:27.043 +0000 UTC`). Strip what `date` will not take.
+    created_epoch=$(date -d "$(printf '%s' "$created" | sed 's/\.[0-9]*//; s/ UTC$//')" +%s \
+        2>/dev/null || true)
     [ -n "$created_epoch" ] || return 0
     shift
     # Word-split on purpose: the caller hands the image's submodule list over as one string.
@@ -298,7 +356,10 @@ pins_newer_than() {
 
 # The images compose builds for this lab, and only those (postgres and valkey are pulled).
 lab_images() {
-    compose config --images 2>/dev/null | sed -n 's|^\(nodus-lab/.*\)$|\1|p' | sort -u
+    # Both compose files qualify the two images this project builds as
+    # `localhost/nodus-lab/...`; postgres and valkey are pulled from elsewhere and are not
+    # this project's to verify.
+    compose_model config --images 2>/dev/null | grep -E '(^|/)nodus-lab/' | sort -u
 }
 
 # Prints the names that appear on one side only.

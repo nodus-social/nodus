@@ -66,15 +66,16 @@ die() {
 }
 
 dev_compose() {
-    docker compose --project-name "$PROJECT" \
-        --env-file "$INTEGRATION_DIR/.env" \
+    compose_project "$PROJECT" \
         --file "$COMPOSE_FILE" \
         --file "$COMPOSE_DEV_FILE" "$@"
 }
 
-require_docker() {
-    command -v docker >/dev/null 2>&1 || die "docker is not installed"
-    docker info >/dev/null 2>&1 || die "the docker daemon is not reachable; start Docker and retry"
+require_engine() {
+    command -v "$CONTAINER_ENGINE" >/dev/null 2>&1 ||
+        die "$CONTAINER_ENGINE is not installed"
+    engine info >/dev/null 2>&1 ||
+        die "the $CONTAINER_ENGINE engine is not reachable; start it and retry"
 }
 
 port_in_use() {
@@ -113,7 +114,7 @@ wait_tcp() {
 
 container_maps_port() {
     local container=$1 private=$2 wanted=$3 mapped
-    mapped=$(docker port "$container" "$private" 2>/dev/null | head -n 1)
+    mapped=$(engine port "$container" "$private" 2>/dev/null | head -n 1)
     case $mapped in
     *":$wanted") return 0 ;;
     *) return 1 ;;
@@ -121,8 +122,8 @@ container_maps_port() {
 }
 
 infra_running() {
-    [ "$(docker inspect -f '{{.State.Running}}' nodus-lab-postgres 2>/dev/null || true)" = true ] &&
-        [ "$(docker inspect -f '{{.State.Running}}' nodus-lab-valkey 2>/dev/null || true)" = true ] &&
+    [ "$(engine inspect -f '{{.State.Running}}' nodus-lab-postgres 2>/dev/null || true)" = true ] &&
+        [ "$(engine inspect -f '{{.State.Running}}' nodus-lab-valkey 2>/dev/null || true)" = true ] &&
         container_maps_port nodus-lab-postgres 5432/tcp "$DB_PORT" &&
         container_maps_port nodus-lab-valkey 6379/tcp "$VALKEY_PORT"
 }
@@ -139,7 +140,7 @@ valkey_url() {
 
 infra_up() {
     ensure_env
-    require_docker
+    require_engine
     if infra_running; then
         printf 'dev.sh: infra already up (postgres 127.0.0.1:%s, valkey 127.0.0.1:%s)\n' \
             "$DB_PORT" "$VALKEY_PORT"
@@ -155,14 +156,14 @@ infra_up() {
     fi
     printf 'dev.sh: starting postgres + valkey with host ports %s/%s ...\n' "$DB_PORT" "$VALKEY_PORT"
     dev_compose up -d --wait postgres valkey ||
-        die "compose could not start the infra; inspect: docker compose -p $PROJECT -f $COMPOSE_FILE -f $COMPOSE_DEV_FILE logs postgres valkey"
+        die "compose could not start the infra; inspect: $COMPOSE_DRIVER -p $PROJECT -f $COMPOSE_FILE -f $COMPOSE_DEV_FILE logs postgres valkey"
     wait_tcp "$DB_PORT" "postgres"
     wait_tcp "$VALKEY_PORT" "valkey"
     printf 'dev.sh: infra up\n'
 }
 
 infra_down() {
-    require_docker
+    require_engine
     dev_compose stop postgres valkey ||
         die "could not stop the infra containers"
     printf 'dev.sh: infra stopped (volumes kept; integration/scripts/reset.sh drops them)\n'
@@ -181,7 +182,7 @@ require_infra() {
         die "postgres rejects NODUS_DB_PASSWORD from integration/.env
   The named volume keeps the role password from the run that created it, so a
   regenerated or restored .env no longer matches. Realign the role in place:
-    docker exec nodus-lab-postgres psql -U postgres -c \"ALTER ROLE nodus PASSWORD '$password'\"
+    $CONTAINER_ENGINE exec nodus-lab-postgres psql -U postgres -c \"ALTER ROLE nodus PASSWORD '$password'\"
   or drop the volume (this deletes the lab database):
     integration/scripts/reset.sh && integration/scripts/dev.sh infra"
     fi

@@ -32,7 +32,7 @@ die() {
 }
 
 caddy_running() {
-    [ "$(docker inspect --format '{{.State.Running}}' nodus-lab-caddy 2>/dev/null)" = true ]
+    [ "$(engine inspect --format '{{.State.Running}}' nodus-lab-caddy 2>/dev/null)" = true ]
 }
 
 # The running caddy's root on stdout. Fails while the authority is not written
@@ -72,7 +72,7 @@ cmd_export() {
         sleep 1
     done
     rm -f "$tmp"
-    die "caddy did not publish $CADDY_ROOT within 60s: check docker logs nodus-lab-caddy"
+    die "caddy did not publish $CADDY_ROOT within 60s: check container logs for nodus-lab-caddy"
 }
 
 # Cheap guard for anything that starts a client of the lab CA. Fails when the

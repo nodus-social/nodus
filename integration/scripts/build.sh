@@ -160,7 +160,7 @@ build_with_podman() {
     # subshell, where `set -e` cannot see a failed build, so a failed first image
     # would be hidden by a successful second one.
     list=$(mktemp)
-    compose config --format json |
+    compose_model config --format json |
         jq -r '.services[] | select(.build != null) |
             [.image, .build.context, .build.dockerfile] | @tsv' |
         sort -u >"$list"

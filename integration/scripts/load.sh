@@ -30,7 +30,7 @@ PG_CONTAINER=nodus-lab-postgres
 VALKEY_CONTAINER=nodus-load-valkey
 K6_IMAGE=grafana/k6:latest
 K6_DIGEST=sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
-SERVER_IMAGE=nodus-lab/server:0.1.0
+SERVER_IMAGE=localhost/nodus-lab/server:0.1.0
 
 for tool in curl jq openssl sha256sum stat python3; do
     command -v "$tool" >/dev/null || {
@@ -42,9 +42,7 @@ done
 mkdir -p "$OUT_DIR"
 
 load_compose() {
-    docker compose --project-name "$LOAD_PROJECT" \
-        --env-file "$INTEGRATION_DIR/.env" \
-        --file "$LOAD_COMPOSE" "$@"
+    compose_project "$LOAD_PROJECT" --file "$LOAD_COMPOSE" "$@"
 }
 
 die() {
@@ -86,7 +84,7 @@ create_database() {
 
 cmd_up() {
     ensure_env
-    docker network inspect nodus-lab >/dev/null 2>&1 ||
+    engine network inspect nodus-lab >/dev/null 2>&1 ||
         die 'the nodus-lab network is missing; start the lab stack first'
     create_database
     load_compose up -d --wait --wait-timeout 180
@@ -305,7 +303,7 @@ sample_start() {
                     WHERE datname = 'postgres' AND backend_type = 'client backend');" \
                 2>/dev/null | tr -d '\n'
             printf '\t'
-            docker stats --no-stream --format \
+            engine stats --no-stream --format \
                 '{{.Name}}={{.CPUPerc}}/{{.MemUsage}}' \
                 nodus-load-api nodus-load-media-worker nodus-load-caddy \
                 2>/dev/null | paste -sd, -
@@ -331,7 +329,7 @@ run_k6() {
     printf '\n=== %s ===\n' "$name"
     sample_start "$name"
     set +e
-    docker run --rm --network host \
+    engine run --rm --network host \
         --user "$CONTAINER_USER" \
         -v "$LOAD_DIR:/load" \
         "$K6_IMAGE" run \

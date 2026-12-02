@@ -48,12 +48,14 @@ PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble"
 # stale volume cannot silently serve the wrong lockfile.
 NODE_MODULES_VOLUME=nodus-lab-e2e-node-modules
 
-command -v docker >/dev/null || {
-    printf 'e2e.sh needs docker\n' >&2
+# The runner is a throwaway container, so it only needs the engine CLI: nothing is
+# exec'd into it, and the engine's docker-compatible API is not involved.
+command -v "$CONTAINER_ENGINE" >/dev/null || {
+    printf 'e2e.sh needs %s\n' "$CONTAINER_ENGINE" >&2
     exit 1
 }
-docker info >/dev/null 2>&1 || {
-    printf 'e2e.sh: the docker daemon is not reachable\n' >&2
+engine info >/dev/null 2>&1 || {
+    printf 'e2e.sh: the %s engine is not reachable\n' "$CONTAINER_ENGINE" >&2
     exit 1
 }
 
@@ -86,12 +88,15 @@ printf 'lab base url      %s\n' "$base_url"
 printf 'browser origin    %s -> 127.0.0.1:%s\n' "${LAB_ORIGIN:-https://nodus.test}" "$https_port"
 printf 'args              %s\n' "$*"
 
-docker volume create "$NODE_MODULES_VOLUME" >/dev/null
+# `volume create` is idempotent under docker but refuses an existing name under
+# podman, so the second invocation of this script would fail on its own volume.
+engine volume inspect "$NODE_MODULES_VOLUME" >/dev/null 2>&1 ||
+    engine volume create "$NODE_MODULES_VOLUME" >/dev/null
 
 # The volume is created root-owned; the suite runs as $CONTAINER_USER (see common.sh:
 # the identity that lands files in the checkout as this user, which differs between a
 # docker daemon and rootless podman) so the report gets the right owner.
-docker run --rm --user 0:0 \
+engine run --rm --user 0:0 \
     -v "$NODE_MODULES_VOLUME:/mnt" \
     --entrypoint sh \
     "$PLAYWRIGHT_IMAGE" -c "chown $(id -u):$(id -g) /mnt" >/dev/null
@@ -99,7 +104,7 @@ docker run --rm --user 0:0 \
 # --ipc=host is the Playwright image's documented requirement for chromium's
 # shared memory. HOME and the npm cache point at /tmp so nothing is written
 # outside the checkout and the two volumes.
-docker run --rm --init \
+engine run --rm --init \
     --network host \
     --ipc host \
     --user "$CONTAINER_USER" \

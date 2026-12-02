@@ -23,7 +23,9 @@ REPO=$(
 )
 IMAGE=${CADDY_IMAGE:-caddy:2.6.2-alpine}
 NAME=${NAME:-nodus-precompressed-check}
-# For container_exec: `docker exec` cannot enter containers on rootless podman.
+# For container_exec, which is `podman exec` on a podman engine: the throwaway
+# caddy is started with the engine CLI (`engine run`), because a container the
+# docker-compatible API created cannot be exec'd into under rootless podman.
 # shellcheck source=common.sh disable=SC1091
 . "$REPO/integration/scripts/common.sh"
 if [ -z "${PORT:-}" ]; then
@@ -41,8 +43,8 @@ fi
 DIST_SRC=${DIST_SRC:-$REPO/web/dist}
 AUTHORITATIVE=$REPO/deploy/ct100/nodus.caddy
 
-command -v docker >/dev/null 2>&1 || {
-    echo "FAIL: docker is required" >&2
+command -v "$CONTAINER_ENGINE" >/dev/null 2>&1 || {
+    echo "FAIL: $CONTAINER_ENGINE is required" >&2
     exit 1
 }
 command -v curl >/dev/null 2>&1 || {
@@ -60,7 +62,7 @@ command -v curl >/dev/null 2>&1 || {
 
 TMP=$(mktemp -d -t nodus-precompressed.XXXXXX)
 cleanup() {
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    engine rm -f "$NAME" >/dev/null 2>&1 || true
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -99,15 +101,15 @@ await_serving() {
 }
 
 start_caddy() {
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
-    docker run -d --name "$NAME" \
+    engine rm -f "$NAME" >/dev/null 2>&1 || true
+    engine run -d --name "$NAME" \
         -p "127.0.0.1:$PORT:80" \
         -v "$TMP/cfg:/etc/caddy" \
         -v "$TMP/dist:/srv/nodus:ro" \
         "$IMAGE" >/dev/null
     await_serving || {
         echo "FAIL: throwaway caddy did not answer :$PORT" >&2
-        docker logs "$NAME" >&2 || true
+        engine logs "$NAME" >&2 || true
         exit 1
     }
 }
@@ -143,7 +145,7 @@ echo "== 1. drifted handler (what production ran before the fix) =="
 sed '/precompressed zstd gzip/d' "$AUTHORITATIVE" >"$TMP/drifted.caddy"
 install_config "$TMP/drifted.caddy"
 # Validate before the throwaway server ever starts, as the release does.
-docker run --rm -v "$TMP/cfg:/etc/caddy" "$IMAGE" \
+engine run --rm -v "$TMP/cfg:/etc/caddy" "$IMAGE" \
     caddy validate --config /etc/caddy/Caddyfile 2>&1 | sed 's/^/   /'
 start_caddy
 drifted=$(show drifted)
