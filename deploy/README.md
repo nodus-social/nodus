@@ -1,9 +1,14 @@
 # Deploy
 
 `release-118.sh` installs the six backend binaries on LXC 118; `release-100.sh` installs the
-web shell, wasm bundle and Caddy site block on LXC 100. Both consume artifacts that
-`deploy/build.sh` produces, and both install them with a stamp so the previous set can be
-restored with `--rollback <stamp>`.
+web shell, wasm bundle, systemd unit (`ct100/nodus-ssr.service`) and Caddy site block on
+LXC 100. Both consume artifacts that `deploy/build.sh` produces, and both install them
+with a stamp so the previous set can be restored with `--rollback <stamp>`.
+
+The unit ships from the repo, not from the container, so its environment is reviewed like
+the code: `NODUS_TRY_HYDRATE=1` turns on the server-painted first page. To switch it off
+without a release, `systemctl edit nodus-ssr` and add `[Service]` plus
+`Environment=NODUS_TRY_HYDRATE=0`; the drop-in wins over the unit and survives restarts.
 
 ## Release sequence
 

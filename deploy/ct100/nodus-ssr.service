@@ -1,0 +1,28 @@
+[Unit]
+Description=Nodus server-rendered first page
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/nodus-server
+Environment=NODUS_LISTEN=127.0.0.1:8080
+Environment=NODUS_ASSET_DIR=/srv/nodus
+Environment=NODUS_SESSIONS=/var/lib/nodus/sessions.json
+Environment=RUST_LOG=info
+# Server-painted first page for signed-in pages. Measured on web@6e42031 in the lab:
+# three projects green (desktop 41/15/0, tablet 31/25/0, phone 31/25/0) and the visual
+# baselines unchanged. Escape hatch without editing this file:
+#   systemctl edit nodus-ssr  ->  [Service]\nEnvironment=NODUS_TRY_HYDRATE=0
+Environment=NODUS_TRY_HYDRATE=1
+User=nodus
+Group=nodus
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+ReadWritePaths=/var/lib/nodus
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

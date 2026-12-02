@@ -3,8 +3,10 @@
 # and the Caddy site block that serves it — to LXC 100 and rolls them back as one unit.
 #
 # On this container `nodus-server` is the web shell, not the API: nodus-ssr.service
-# runs it with NODUS_ASSET_DIR=/srv/nodus behind Caddy on 127.0.0.1:8080. Binary, bundle
-# and deploy/ct100/nodus.caddy are one release: they move together or neither does.
+# runs it with NODUS_ASSET_DIR=/srv/nodus behind Caddy on 127.0.0.1:8080. Binary, bundle,
+# the unit and deploy/ct100/nodus.caddy are one release: they move together or neither
+# does. The unit ships from deploy/ct100/nodus-ssr.service instead of being edited by
+# hand on the container, so its environment (NODUS_TRY_HYDRATE) is reviewed in the repo.
 # Every artifact and every backup is hashed where it lands before any live path changes,
 # and index.html is checked against the files it names while the bundle is still staged
 # in /srv/nodus.new — a bundle that does not match its own integrity hashes fails there,
@@ -20,6 +22,7 @@ HOST=${HOST:-root@hyper.luxuride.eu}
 CT=${CT:-100}
 SITE=${SITE:-nodus.luxuride.eu}
 UNIT=nodus-ssr
+UNIT_FILE=/etc/systemd/system/nodus-ssr.service
 BIN=/usr/local/bin/nodus-server
 ASSET_DIR=/srv/nodus
 PREFLIGHT_PORT=${PREFLIGHT_PORT:-18081}
@@ -28,6 +31,7 @@ BINARY_STAGE=/root/nodus-web-server.new
 TARBALL_STAGE=/root/nodus-dist.new.tar.gz
 CADDY_STAGE=/root/nodus.caddy.new
 CADDY_CONF=/etc/caddy/nodus.caddy
+UNIT_STAGE=/root/nodus-ssr.service.new
 
 SCRIPT_DIR=$(
     unset CDPATH
@@ -37,9 +41,11 @@ SCRIPT_DIR=$(
 . "$SCRIPT_DIR/artifact-manifest.sh"
 
 CADDY_SRC=$SCRIPT_DIR/ct100/nodus.caddy
+UNIT_SRC=$SCRIPT_DIR/ct100/nodus-ssr.service
 
 SWAPPED=0
 CADDY_INSTALLED=0
+UNIT_INSTALLED=0
 TARBALL=''
 INSTALLED_SHA=''
 EXPECTED_JS=''
@@ -76,8 +82,8 @@ host_run() {
 # host and in the container, and /srv/nodus.new. Backups are never touched.
 cleanup_staging() {
     host_run <<'REMOTE'
-rm -f /root/nodus-web-server.new /root/nodus-dist.new.tar.gz /root/nodus-web-server.probe /root/nodus.caddy.new
-pct exec "$CT" -- bash -c 'rm -f /root/nodus-web-server.new /root/nodus-dist.new.tar.gz /root/nodus-web-server.probe /root/nodus.caddy.new; rm -rf /srv/nodus.new'
+rm -f /root/nodus-web-server.new /root/nodus-dist.new.tar.gz /root/nodus-web-server.probe /root/nodus.caddy.new /root/nodus-ssr.service.new
+pct exec "$CT" -- bash -c 'rm -f /root/nodus-web-server.new /root/nodus-dist.new.tar.gz /root/nodus-web-server.probe /root/nodus.caddy.new /root/nodus-ssr.service.new; rm -rf /srv/nodus.new'
 true
 REMOTE
 }
@@ -275,6 +281,52 @@ pct exec "$CT" -- bash -c '
 REMOTE
 }
 
+# The unit is a release input like the Caddy block: back it up under the same stamp so
+# `--rollback` restores the environment the previous binaries ran with.
+backup_unit() {
+    host_run <<'REMOTE'
+pct exec "$CT" -- bash -c '
+  set -euo pipefail
+  live=$1
+  bak=$live.bak-$2
+  [ -f "$live" ] || { echo "missing live unit $live" >&2; exit 1; }
+  cp -f "$live" "$bak"
+  live_sha=$(sha256sum "$live" | cut -d" " -f1)
+  bak_sha=$(sha256sum "$bak" | cut -d" " -f1)
+  [ "$live_sha" = "$bak_sha" ] || { echo "backup mismatch for $live: $live_sha != $bak_sha" >&2; exit 1; }
+  printf "   %s sha256=%s\n" "$bak" "$bak_sha"
+' _ /etc/systemd/system/nodus-ssr.service "$STAMP"
+REMOTE
+}
+
+# Installs the unit staged in phase 1 and reloads systemd's copy. The running process
+# keeps its old environment until the swap restarts it, so a failed release before that
+# point still has the previous unit on disk to restore.
+install_unit() {
+    host_run <<'REMOTE'
+pct exec "$CT" -- bash -c '
+  set -euo pipefail
+  install -o root -g root -m 644 /root/nodus-ssr.service.new /etc/systemd/system/nodus-ssr.service
+  systemctl daemon-reload
+  echo "   installed /etc/systemd/system/nodus-ssr.service and daemon-reload"
+'
+REMOTE
+}
+
+restore_unit() {
+    host_run <<'REMOTE'
+pct exec "$CT" -- bash -c '
+  set -euo pipefail
+  live=$1
+  bak=$live.bak-$2
+  [ -f "$bak" ] || { echo "missing unit backup $bak" >&2; exit 1; }
+  install -o root -g root -m 644 "$bak" "$live"
+  systemctl daemon-reload
+  echo "   restored $live from $bak"
+' _ /etc/systemd/system/nodus-ssr.service "$STAMP"
+REMOTE
+}
+
 # Unpacks the bundle into /srv/nodus.new and checks it against its own index.html.
 # Every sha384 entry must match the bytes of the file it names, and every hash-named
 # asset the page references must exist in the staged tree.
@@ -363,6 +415,7 @@ pct exec "$CT" -- bash -c '
   NODUS_ASSET_DIR=/srv/nodus.new \
   NODUS_SESSIONS=/tmp/nodus-preflight-sessions.json \
   NODUS_INSTANCE_HOST=nodus.luxuride.eu \
+  NODUS_TRY_HYDRATE=1 \
   RUST_LOG=info \
     timeout 15 /root/nodus-web-server.new >"$log" 2>&1 &
   pid=$!
@@ -528,18 +581,23 @@ pct exec "$CT" -- bash -c '
   binbak=$bin.bak-$1
   caddy=/etc/caddy/nodus.caddy
   caddybak=$caddy.bak-$1
+  unit=/etc/systemd/system/nodus-ssr.service
+  unitbak=$unit.bak-$1
   [ -d "$bak" ] || { echo "missing tree backup $bak" >&2; exit 1; }
   [ -f "$binbak" ] || { echo "missing binary backup $binbak" >&2; exit 1; }
   [ -f "$caddybak" ] || { echo "missing caddy backup $caddybak" >&2; exit 1; }
+  [ -f "$unitbak" ] || { echo "missing unit backup $unitbak" >&2; exit 1; }
   systemctl stop nodus-ssr
   rm -rf "$failed"
   [ -d "$live" ] && mv "$live" "$failed"
   mv "$bak" "$live"
   install -o root -g root -m 755 "$binbak" "$bin"
   install -o root -g root -m 644 "$caddybak" "$caddy"
+  install -o root -g root -m 644 "$unitbak" "$unit"
+  systemctl daemon-reload
   systemctl start nodus-ssr
   systemctl reload caddy
-  echo "   restored $live from $bak, $bin from $binbak, and $caddy from $caddybak"
+  echo "   restored $live from $bak, $bin from $binbak, $caddy from $caddybak, and $unit from $unitbak"
 ' _ "$STAMP"
 REMOTE
     wait_active || {
@@ -564,7 +622,7 @@ REMOTE
 pct exec "$CT" -- bash -c 'curl -s http://127.0.0.1:8080/ | grep -oE "nodus-web-[a-z0-9]+" | sort -u | head -1'
 REMOTE
     )
-    log "rollback complete: nodus-ssr active, /healthz=200, serving ${served:-unknown}, caddy config restored"
+    log "rollback complete: nodus-ssr active, /healthz=200, serving ${served:-unknown}, caddy config and unit restored"
 }
 
 deploy_failed() {
@@ -581,6 +639,18 @@ deploy_failed() {
                 restore_caddy
             ) || {
                 printf 'ROLLBACK FAILED: could not restore /etc/caddy/nodus.caddy; inspect now.\n' >&2
+                cleanup_staging
+                exit 2
+            }
+        fi
+        if [ "$UNIT_INSTALLED" = 1 ]; then
+            # daemon-reload has already read the new unit, so put the previous one back
+            # before a later service restart can pick it up.
+            (
+                set -e
+                restore_unit
+            ) || {
+                printf 'ROLLBACK FAILED: could not restore /etc/systemd/system/nodus-ssr.service; inspect now.\n' >&2
                 cleanup_staging
                 exit 2
             }
@@ -678,11 +748,16 @@ main() {
         log "caddy config not found: $CADDY_SRC"
         return 1
     }
+    [ -f "$UNIT_SRC" ] || {
+        log "systemd unit not found: $UNIT_SRC"
+        return 1
+    }
 
-    log "-- phase 1: push and verify the binary, bundle and caddy config inside CT $CT --"
+    log "-- phase 1: push and verify the binary, bundle, unit and caddy config inside CT $CT --"
     push_artifact "$binary" "$BINARY_STAGE"
     push_artifact "$TARBALL" "$TARBALL_STAGE"
     push_artifact "$CADDY_SRC" "$CADDY_STAGE"
+    push_artifact "$UNIT_SRC" "$UNIT_STAGE"
     [ "$(
         host_run <<REMOTE
 pct exec "\$CT" -- sha256sum "$TARBALL_STAGE" | cut -d' ' -f1
@@ -692,7 +767,7 @@ REMOTE
         return 1
     }
 
-    log "-- phase 2: back up the live binary and caddy config, and verify both backups --"
+    log "-- phase 2: back up the live binary, caddy config and unit, and verify the backups --"
     unit_state=$(
         host_run <<'REMOTE'
 pct exec "$CT" -- systemctl is-active nodus-ssr 2>/dev/null || true
@@ -701,13 +776,16 @@ REMOTE
     log "   unit before deploy: ${unit_state:-unknown}"
     backup_binary
     backup_caddy
+    backup_unit
 
     log "-- phase 3: stage the bundle and check it against its own index.html --"
     stage_bundle
     verify_bundle
     preflight_binary
 
-    log "-- phase 4: install and validate the caddy config (not yet loaded) --"
+    log "-- phase 4: install the unit and caddy config (caddy not yet loaded) --"
+    UNIT_INSTALLED=1
+    install_unit
     install_caddy
     CADDY_INSTALLED=1
 
@@ -727,7 +805,8 @@ REMOTE
     log "   binary        $BIN sha256=$INSTALLED_SHA"
     log "   bundle        scripts $EXPECTED_JS served from $ASSET_DIR"
     log "   caddy         $CADDY_CONF reloaded from deploy/ct100/nodus.caddy"
-    log "   backups       $ASSET_DIR.bak-$STAMP, $BIN.bak-$STAMP and $CADDY_CONF.bak-$STAMP"
+    log "   unit          $UNIT_FILE installed from deploy/ct100/nodus-ssr.service"
+    log "   backups       $ASSET_DIR.bak-$STAMP, $BIN.bak-$STAMP, $CADDY_CONF.bak-$STAMP and $UNIT_FILE.bak-$STAMP"
     log "   rollback      $0 --rollback $STAMP"
     log "DEPLOY OK"
 }
