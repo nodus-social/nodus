@@ -156,19 +156,24 @@ fi
 build_with_podman() {
     printf 'building nodus-lab images with podman%s ...\n' "${no_cache:+ without cache}"
     tab=$(printf '\t')
+    # Read the image list from a file: in a pipeline the while loop runs in a
+    # subshell, where `set -e` cannot see a failed build, so a failed first image
+    # would be hidden by a successful second one.
+    list=$(mktemp)
     compose config --format json |
         jq -r '.services[] | select(.build != null) |
             [.image, .build.context, .build.dockerfile] | @tsv' |
-        sort -u |
-        while IFS="$tab" read -r image context dockerfile; do
-            case $dockerfile in
-            /*) file=$dockerfile ;;
-            *) file="$context/$dockerfile" ;;
-            esac
-            printf '  %s\n' "$image"
-            # shellcheck disable=SC2086
-            podman build -t "$image" -f "$file" $no_cache_flag $extra_build_args "$context"
-        done
+        sort -u >"$list"
+    while IFS="$tab" read -r image context dockerfile; do
+        case $dockerfile in
+        /*) file=$dockerfile ;;
+        *) file="$context/$dockerfile" ;;
+        esac
+        printf '  %s\n' "$image"
+        # shellcheck disable=SC2086
+        podman build -t "$image" -f "$file" $no_cache_flag $extra_build_args "$context"
+    done <"$list"
+    rm -f "$list"
 }
 
 if [ "$CONTAINER_ENGINE" = podman ]; then
