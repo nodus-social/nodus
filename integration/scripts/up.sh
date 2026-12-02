@@ -5,19 +5,22 @@
 #   integration/scripts/up.sh --skip-build   # reuse the images already built
 set -eu
 
-SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(
+    unset CDPATH
+    cd -- "$(dirname -- "$0")" && pwd
+)
 # shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
 skip_build=0
 for arg in "$@"; do
-	case "$arg" in
-	--skip-build) skip_build=1 ;;
-	*)
-		printf 'usage: %s [--skip-build]\n' "$0" >&2
-		exit 2
-		;;
-	esac
+    case "$arg" in
+    --skip-build) skip_build=1 ;;
+    *)
+        printf 'usage: %s [--skip-build]\n' "$0" >&2
+        exit 2
+        ;;
+    esac
 done
 
 ensure_env
@@ -29,14 +32,14 @@ port=$(http_port)
 # extra --build-arg, so the label travels that way; a worktree build is labelled
 # `worktree` because no pin describes it.
 if [ "${LAB_BUILD_FROM_WORKTREE:-0}" = 1 ]; then
-	pins_label=worktree
+    pins_label=worktree
 else
-	pins_label=$(recorded_pins_label)
+    pins_label=$(recorded_pins_label)
 fi
 export LAB_DOCKER_BUILD_ARGS="${LAB_DOCKER_BUILD_ARGS:-} --build-arg NODUS_PINS=$pins_label"
 
 if [ "$skip_build" -eq 0 ]; then
-	"$SCRIPT_DIR/build.sh"
+    "$SCRIPT_DIR/build.sh"
 fi
 
 # Caddy first, alone: it mints the lab's internal CA on a fresh nodus-data
@@ -62,7 +65,7 @@ wait_for_url "http://localhost:${port}/api/v1/instance" 120
 # two processes that answer it. Assert the API's answer won, and that the API is the code
 # in this tree rather than an image older than it; see common.sh for why.
 for image in $(lab_images); do
-	print_image_pin "$image"
+    print_image_pin "$image"
 done
 assert_meta_contract "http://localhost:${port}/api/v1/meta"
 
@@ -73,7 +76,7 @@ printf '\nnodus-lab is up\n'
 printf '  URL              http://localhost:%s\n' "$port"
 printf '  in-network       http://nodus:8080\n'
 printf '  admin login      %s / %s\n' \
-	"$(env_value NODUS_BOOTSTRAP_EMAIL)" "$(env_value NODUS_BOOTSTRAP_PASSWORD)"
+    "$(env_value NODUS_BOOTSTRAP_EMAIL)" "$(env_value NODUS_BOOTSTRAP_PASSWORD)"
 printf '  seed users       integration/scripts/seed.sh (ada, grace)\n'
 printf '  logs             docker compose -p %s logs -f\n' "$PROJECT"
 printf '  stop             integration/scripts/down.sh\n'

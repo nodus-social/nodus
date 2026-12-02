@@ -13,7 +13,10 @@
 #                                       caddy's root
 set -eu
 
-SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(
+    unset CDPATH
+    cd -- "$(dirname -- "$0")" && pwd
+)
 # shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
@@ -104,5 +107,8 @@ usage() {
 case ${1-} in
 export) cmd_export ;;
 require) cmd_require ;;
-*) usage; exit 2 ;;
+*)
+    usage
+    exit 2
+    ;;
 esac

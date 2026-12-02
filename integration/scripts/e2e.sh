@@ -17,22 +17,28 @@
 # dropped, so `e2e.sh -- --project=desktop` is the same as above.
 set -eu
 
-SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(
+    unset CDPATH
+    cd -- "$(dirname -- "$0")" && pwd
+)
 # shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
-REPO_DIR=$(unset CDPATH; cd -- "$INTEGRATION_DIR/.." && pwd)
+REPO_DIR=$(
+    unset CDPATH
+    cd -- "$INTEGRATION_DIR/.." && pwd
+)
 E2E_DIR="$INTEGRATION_DIR/e2e"
 
 # The runner and the browser are one artifact: the image tag tracks the pin in
 # package.json, so bumping @playwright/test and forgetting the image is not
 # possible. `-noble` is the Ubuntu 24.04 variant, the one CI's runner matches.
 PLAYWRIGHT_VERSION=$(sed -n \
-	's/.*"@playwright\/test": *"\([0-9][^"]*\)".*/\1/p' \
-	"$E2E_DIR/package.json")
+    's/.*"@playwright\/test": *"\([0-9][^"]*\)".*/\1/p' \
+    "$E2E_DIR/package.json")
 if [ -z "$PLAYWRIGHT_VERSION" ]; then
-	printf 'e2e.sh: no "@playwright/test" pin in %s\n' "$E2E_DIR/package.json" >&2
-	exit 1
+    printf 'e2e.sh: no "@playwright/test" pin in %s\n' "$E2E_DIR/package.json" >&2
+    exit 1
 fi
 PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble"
 
@@ -43,23 +49,23 @@ PLAYWRIGHT_IMAGE="mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION}-noble"
 NODE_MODULES_VOLUME=nodus-lab-e2e-node-modules
 
 command -v docker >/dev/null || {
-	printf 'e2e.sh needs docker\n' >&2
-	exit 1
+    printf 'e2e.sh needs docker\n' >&2
+    exit 1
 }
 docker info >/dev/null 2>&1 || {
-	printf 'e2e.sh: the docker daemon is not reachable\n' >&2
-	exit 1
+    printf 'e2e.sh: the docker daemon is not reachable\n' >&2
+    exit 1
 }
 
 # Host ports of the lab. Same knobs as up.sh: NODUS_HTTP_PORT/NODUS_HTTPS_PORT
 # in integration/.env, overridable by LAB_HTTP_PORT/LAB_HTTPS_PORT, and
 # LAB_BASE_URL wins outright for a lab that is not on this host.
 if [ -f "$INTEGRATION_DIR/.env" ]; then
-	port=$(http_port)
-	https_port=$(env_value NODUS_HTTPS_PORT || true)
+    port=$(http_port)
+    https_port=$(env_value NODUS_HTTPS_PORT || true)
 else
-	port=8080
-	https_port=
+    port=8080
+    https_port=
 fi
 port=${LAB_HTTP_PORT:-${port:-8080}}
 https_port=${LAB_HTTPS_PORT:-${https_port:-18443}}
@@ -72,7 +78,7 @@ base_url=${LAB_BASE_URL:-http://127.0.0.1:${port}}
 # resolver rule in playwright.config.mjs, which maps nodus.test:443 to
 # LAB_HTTPS_PORT.
 if [ "${1-}" = "--" ]; then
-	shift
+    shift
 fi
 
 printf 'playwright image  %s\n' "$PLAYWRIGHT_IMAGE"
@@ -86,25 +92,25 @@ docker volume create "$NODE_MODULES_VOLUME" >/dev/null
 # the identity that lands files in the checkout as this user, which differs between a
 # docker daemon and rootless podman) so the report gets the right owner.
 docker run --rm --user 0:0 \
-	-v "$NODE_MODULES_VOLUME:/mnt" \
-	--entrypoint sh \
-	"$PLAYWRIGHT_IMAGE" -c "chown $(id -u):$(id -g) /mnt" >/dev/null
+    -v "$NODE_MODULES_VOLUME:/mnt" \
+    --entrypoint sh \
+    "$PLAYWRIGHT_IMAGE" -c "chown $(id -u):$(id -g) /mnt" >/dev/null
 
 # --ipc=host is the Playwright image's documented requirement for chromium's
 # shared memory. HOME and the npm cache point at /tmp so nothing is written
 # outside the checkout and the two volumes.
 docker run --rm --init \
-	--network host \
-	--ipc host \
-	--user "$CONTAINER_USER" \
-	-v "$REPO_DIR:/work" \
-	-v "$NODE_MODULES_VOLUME:/work/integration/e2e/node_modules" \
-	-w /work/integration/e2e \
-	-e HOME=/tmp \
-	-e npm_config_cache=/tmp/npm-cache \
-	-e LAB_BASE_URL="$base_url" \
-	-e LAB_ORIGIN="${LAB_ORIGIN:-https://nodus.test}" \
-	-e LAB_HTTPS_PORT="$https_port" \
-	"$PLAYWRIGHT_IMAGE" \
-	sh -c 'npm ci --no-audit --no-fund && exec ./node_modules/.bin/playwright test "$@"' \
-	e2e "$@"
+    --network host \
+    --ipc host \
+    --user "$CONTAINER_USER" \
+    -v "$REPO_DIR:/work" \
+    -v "$NODE_MODULES_VOLUME:/work/integration/e2e/node_modules" \
+    -w /work/integration/e2e \
+    -e HOME=/tmp \
+    -e npm_config_cache=/tmp/npm-cache \
+    -e LAB_BASE_URL="$base_url" \
+    -e LAB_ORIGIN="${LAB_ORIGIN:-https://nodus.test}" \
+    -e LAB_HTTPS_PORT="$https_port" \
+    "$PLAYWRIGHT_IMAGE" \
+    sh -c 'npm ci --no-audit --no-fund && exec ./node_modules/.bin/playwright test "$@"' \
+    e2e "$@"
