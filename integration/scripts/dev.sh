@@ -26,11 +26,17 @@
 # rebuild; docs/dev-loop.md states the measured costs and the traps.
 set -euo pipefail
 
-SCRIPT_DIR=$(unset CDPATH; cd -- "$(dirname -- "$0")" && pwd)
+SCRIPT_DIR=$(
+    unset CDPATH
+    cd -- "$(dirname -- "$0")" && pwd
+)
 # shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
-REPO_DIR=$(unset CDPATH; cd -- "$INTEGRATION_DIR/.." && pwd)
+REPO_DIR=$(
+    unset CDPATH
+    cd -- "$INTEGRATION_DIR/.." && pwd
+)
 COMPOSE_DEV_FILE="$INTEGRATION_DIR/compose.dev.yml"
 DEV_DIR="$INTEGRATION_DIR/state/dev"
 TARGET_DIR="$INTEGRATION_DIR/state/target-dev"
@@ -264,9 +270,24 @@ run_worker() {
         port=$MEDIA_PORT
         knob=NODUS_DEV_MEDIA_PORT
         ;;
-    scan) package=nodus-scan; bin=nodus-scan; port=$SCAN_PORT; knob=NODUS_DEV_SCAN_PORT ;;
-    prune) package=nodus-prune; bin=nodus-prune; port=$PRUNE_PORT; knob=NODUS_DEV_PRUNE_PORT ;;
-    calc) package=nodus-calc; bin=nodus-calc; port=$CALC_PORT; knob=NODUS_DEV_CALC_PORT ;;
+    scan)
+        package=nodus-scan
+        bin=nodus-scan
+        port=$SCAN_PORT
+        knob=NODUS_DEV_SCAN_PORT
+        ;;
+    prune)
+        package=nodus-prune
+        bin=nodus-prune
+        port=$PRUNE_PORT
+        knob=NODUS_DEV_PRUNE_PORT
+        ;;
+    calc)
+        package=nodus-calc
+        bin=nodus-calc
+        port=$CALC_PORT
+        knob=NODUS_DEV_CALC_PORT
+        ;;
     *)
         die "unknown worker role: $role (expected media, scan, prune or calc)"
         ;;
