@@ -61,7 +61,13 @@ x-nodus-environment: &nodus-environment
   SSL_CERT_FILE: /tmp/nodus-lab-ca-bundle.crt
 
 x-nodus-service: &nodus-service
-  image: nodus-lab/server:0.1.0
+  image: localhost/nodus-lab/server:0.1.0
+  # Rootless podman mounts the lab CA and entrypoint from the git checkout
+  # under /home, which SELinux labels user_home_t; container_t cannot read
+  # that. Confinement is disabled for the mount rather than relabelling the
+  # working tree.
+  security_opt:
+    - label=disable
   build:
     # scripts/build.sh materialises the pinned submodule commits here; the
     # Dockerfile lands next to the tree it copies. LAB_BUILD_FROM_WORKTREE=1
@@ -90,9 +96,12 @@ x-nodus-service: &nodus-service
 
 services:
   postgres:
-    image: pgvector/pgvector:pg17
+    image: docker.io/pgvector/pgvector:pg17
     container_name: nodus-lab-postgres
     restart: unless-stopped
+    # ./initdb and the named volumes are bind-mounted from the checkout.
+    security_opt:
+      - label=disable
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -113,7 +122,7 @@ services:
       - "5432"
 
   valkey:
-    image: valkey/valkey:8.1-bookworm
+    image: docker.io/valkey/valkey:8.1-bookworm
     container_name: nodus-lab-valkey
     restart: unless-stopped
     command:
@@ -242,7 +251,9 @@ services:
       # calc opens the tokens the feed engine sealed; no key, no start.
       TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?}
   nodus-web:
-    image: nodus-lab/web:0.1.0
+    image: localhost/nodus-lab/web:0.1.0
+    security_opt:
+      - label=disable
     build:
       context: ${NODUS_BUILD_CONTEXT:-./volumes/build-context}
       dockerfile: ${NODUS_DOCKERFILE_WEB:-Dockerfile.web}
@@ -301,12 +312,14 @@ services:
       - "3000"
 
   caddy:
-    image: nodus-lab/web:0.1.0
+    image: localhost/nodus-lab/web:0.1.0
     build:
       context: ${NODUS_BUILD_CONTEXT:-./volumes/build-context}
       dockerfile: ${NODUS_DOCKERFILE_WEB:-Dockerfile.web}
     container_name: nodus-lab-caddy
     restart: unless-stopped
+    security_opt:
+      - label=disable
     # The image's nodus user owns /var/lib/nodus at build time, but the shared
     # `nodus-data` volume is created and populated by whichever role comes up
     # first, and in this lab that is the server image's uid 10001. Caddy keeps

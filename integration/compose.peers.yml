@@ -42,11 +42,11 @@ x-peer-images:
   # yamllint disable-line rule:line-length
   mastodon: &image-mastodon ghcr.io/mastodon/mastodon:v4.6.3@sha256:1499ae16d19c1391df30ee9a7540d8989ee9119370bd88427da938a7a9b636f9
   # yamllint disable-line rule:line-length
-  misskey: &image-misskey misskey/misskey:2026.11.0@sha256:308f8f1980ae2e7d43209923190dcbbdbece428a0fb1c22060d3576d7bcd2d69
+  misskey: &image-misskey docker.io/misskey/misskey:2026.11.0@sha256:308f8f1980ae2e7d43209923190dcbbdbece428a0fb1c22060d3576d7bcd2d69
   # yamllint disable-line rule:line-length
-  postgres: &image-postgres postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
+  postgres: &image-postgres docker.io/library/postgres:16-alpine@sha256:1d5b02d3a9941fbd52437db4107f8c52d6297dac553ca1e5c299ebb3756b4857
   # yamllint disable-line rule:line-length
-  redis: &image-redis redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+  redis: &image-redis docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
 
 x-mastodon-environment: &mastodon-environment
   RAILS_ENV: development
