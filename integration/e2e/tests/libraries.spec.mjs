@@ -94,14 +94,11 @@ async function append(request, session, id, statusIds) {
   return response.json();
 }
 
-// §7.16 wants "this page was deleted" on a post its author removed. The API answers
-// `reason: "restricted"` (crates/api/src/libraries.rs:597 — deletion is a flag on a row
-// that still exists, so the item keeps its `status_id` and takes the other branch), and
-// the reader can only draw the sentence it is given. This test is written to the
-// contract, not to the code: it is expected to fail until nodus-backend#62 separates the
-// two reasons, and the day it passes Playwright reports "expected to fail, but passed",
-// which is the signal to delete this annotation.
-test.fail(true, '§7.16 deleted-page wording: nodus-backend#62');
+// §7.16 wants "this page was deleted" on a post its author removed. It failed while the
+// API answered `reason: "restricted"` for both cases (deletion is a flag on a row that
+// still exists, so the item kept its `status_id` and took the wrong branch);
+// nodus-backend#62 separated the two reasons, and the sentence is now the one this test
+// asks for. A plain assertion from here on: a regression must read red again.
 test('a deleted post reads as deleted, not as restricted', async ({ page }) => {
   const session = await signIn(page, ACCOUNTS.ada);
   const request = page.request;
