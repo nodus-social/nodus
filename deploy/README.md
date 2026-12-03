@@ -12,7 +12,12 @@ without a release, `systemctl edit nodus-ssr` and add `[Service]` plus
 
 Production runs PostgreSQL 15.19. The integration lab and the host-side test server run
 `pgvector:pg17`, so a migration proven in either is proven on 17 — not on the major
-version production runs.
+version production runs. `integration/scripts/check-migrations-pg15.sh` proves the
+migration set on a real PostgreSQL 15 instead (a script-owned `nodus-pg15-check`
+container, empty database, every migration through `nodus-api --migrate-only`).
+The release scripts do **not** run it automatically: it needs the host's podman CLI and
+may pull `pgvector:pg15`, so it is deliberately outside `deploy/build.sh`'s critical
+path. It is a `ci.sh pg15` mode and a manual step, listed below.
 
 ## Release sequence
 
@@ -25,6 +30,11 @@ a non-empty one is only reused when `build.sh` wrote it (it must contain `BUILD-
 #    standalone, seconds-long answer. Re-run it after committing a gitlink bump: it reads
 #    HEAD, so before the bump it proves nothing about the commit you are pinning.
 deploy/check-pins.sh
+
+# 0b. required for a release that adds a migration: prove every migration on
+#     PostgreSQL 15, the version CT 118 runs. Not part of the artifact build; it
+#     builds nodus-api and creates/reuses the local pg15 container.
+integration/scripts/check-migrations-pg15.sh
 
 # 1. artifacts, from the submodule commits the superproject records (git ls-tree HEAD)
 #    --worktree builds the working trees instead; either way the commits are printed.

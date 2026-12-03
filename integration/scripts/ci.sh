@@ -16,6 +16,7 @@
 #   integration/scripts/ci.sh preflight          # shorthand for `run --job preflight`
 #   integration/scripts/ci.sh rust-tests|lab|gate
 #   integration/scripts/ci.sh check-pins         # deploy/check-pins.sh, no act, no docker
+#   integration/scripts/ci.sh pg15               # migrations on real PostgreSQL 15, no act
 #
 # Requirements: docker (the host daemon), curl, tar, and network access the
 # first time (to fetch act and the runner image). `ci.sh` installs act into
@@ -412,6 +413,13 @@ check-pins)
     # host's rust toolchain rather than an act container. build.sh runs it too.
     shift
     exec "$REPO_DIR/deploy/check-pins.sh" "$@"
+    ;;
+pg15)
+    # A mode, not a workflow job: the act runner images carry no PostgreSQL 15, and the
+    # check wants the host's podman CLI (an API-created container cannot be exec'd here).
+    # It is deliberately not in `all`: it builds nodus-api and may pull pgvector:pg15.
+    shift
+    exec "$SCRIPT_DIR/check-migrations-pg15.sh" "$@"
     ;;
 -h | --help | help) usage ;;
 *)

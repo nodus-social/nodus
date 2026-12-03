@@ -72,9 +72,19 @@ database; `sqlx::test` creates its own databases beside it.
 
 The version split is the caveat: production runs PostgreSQL 15.19, while the
 lab and `nodus-test-pg` run pgvector:pg17. A migration proven locally is proven
-on 17, a major version production does not run. An ad-hoc `nodus-pg15`
-container exists on `127.0.0.1:55433`, but it is not maintained; do not treat it
-as a release gate.
+on 17, a major version production does not run. `integration/scripts/check-migrations-pg15.sh`
+(or `integration/scripts/ci.sh pg15`) closes that gap: it reuses or creates a
+script-owned `nodus-pg15-check` (pgvector:pg15) on `127.0.0.1:55435`, drops and
+recreates database `nodus_check`, builds `nodus-api`, and applies every
+migration through `--migrate-only` — the same embedded `sqlx::migrate!` path
+startup takes. It exits non-zero on the first failure and prints the server
+version and applied count on success. The `pg15` tag currently resolves to
+15.20, one patch above production; the major version is what the check proves.
+The old ad-hoc `nodus-pg15` on `127.0.0.1:55433` is unmaintained — do not use it.
+
+`test-db.sh --version 15` points `cargo test` at that same maintained PG 15
+server once the check has created it; the default remains `--version 17`
+(`nodus-test-pg`).
 
 `55432` is also `dev.sh`'s default database port, so the scratch server and the
 host dev loop cannot own it at the same time. Stop the scratch container or

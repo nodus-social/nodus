@@ -3,6 +3,7 @@
 #
 #   eval "$(integration/scripts/test-db.sh)"     # export DOCKER_HOST + DATABASE_URL
 #   integration/scripts/test-db.sh --url         # print only the URL
+#   integration/scripts/test-db.sh --version 15  # the PostgreSQL 15 sibling
 #
 # `sqlx::test` creates and drops one database per test, so DATABASE_URL must
 # name a server where the login role has CREATEDB. The lab cannot be used for
@@ -28,21 +29,53 @@ SCRIPT_DIR=$(
 # shellcheck source=common.sh disable=SC1091
 . "$SCRIPT_DIR/common.sh"
 
-CONTAINER=nodus-test-pg
-PORT=55432
+mode=export
+version=17
+while [ $# -gt 0 ]; do
+    case $1 in
+    --url) mode=url ;;
+    --version)
+        version=${2:-}
+        shift
+        ;;
+    *)
+        printf 'usage: %s [--url] [--version 15|17]\n' "$0" >&2
+        exit 2
+        ;;
+    esac
+    shift
+done
 
-case ${1:-} in
---url) mode=url ;;
-'') mode=export ;;
+case $version in
+17)
+    CONTAINER=nodus-test-pg
+    PORT=55432
+    LABEL='pgvector:pg17'
+    NOTE='Production runs PostgreSQL 15.19: this proves migrations on 17. Run
+    check-migrations-pg15.sh for the major version production runs.'
+    ;;
+15)
+    # check-migrations-pg15.sh creates this one; it is the maintained PG 15
+    # server. The ad-hoc `nodus-pg15` on 55433 is not, so it is not offered.
+    CONTAINER=nodus-pg15-check
+    PORT=55435
+    LABEL='pgvector:pg15'
+    NOTE="This is the major version production runs; the lab and the default
+    scratch server are 17."
+    ;;
 *)
-    printf 'usage: %s [--url]\n' "$0" >&2
+    printf 'test-db: unknown PostgreSQL version %s (expected 15 or 17).\n' "$version" >&2
     exit 2
     ;;
 esac
 
 if [ "$(engine inspect --format '{{.State.Running}}' "$CONTAINER" 2>/dev/null || true)" != true ]; then
     printf 'test-db: %s is not running.\n' "$CONTAINER" >&2
-    printf '  It is a scratch container; nothing in integration/ starts it.\n' >&2
+    if [ "$version" = 15 ]; then
+        printf '  Create it with integration/scripts/check-migrations-pg15.sh.\n' >&2
+    else
+        printf '  It is a scratch container; nothing in integration/ starts it.\n' >&2
+    fi
     exit 1
 fi
 
@@ -62,6 +95,6 @@ fi
 [ -n "${DOCKER_HOST:-}" ] && printf "export DOCKER_HOST='%s'\n" "$DOCKER_HOST"
 printf "export DATABASE_URL='%s'\n" "$url"
 printf '%s\n' \
-    "test-db: scratch server $CONTAINER (pgvector:pg17) on 127.0.0.1:$PORT." \
+    "test-db: server $CONTAINER ($LABEL) on 127.0.0.1:$PORT." \
     '  Not owned by integration/compose.yml; reset.sh does not touch it.' \
-    '  Production runs PostgreSQL 15.19: this proves migrations on 17.' >&2
+    "  $NOTE" >&2
