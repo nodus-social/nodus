@@ -78,7 +78,7 @@ test('a non-staff account sees no staff doors and reads why the page is closed',
     'a non-staff account gets no administration strip',
   ).toHaveCount(0);
   await expect(
-    page.getByText('Last seven days', { exact: true }),
+    page.getByText('Last Seven Days', { exact: true }),
     'a non-staff account gets no dashboard',
   ).toHaveCount(0);
   await expect(
@@ -122,7 +122,7 @@ test('a refused role read closes the doors and the page stays closed', async ({
     'a refused read does not open the administration area',
   ).toHaveCount(0);
   await expect(
-    page.getByText('Last seven days', { exact: true }),
+    page.getByText('Last Seven Days', { exact: true }),
     'a refused read does not draw the dashboard',
   ).toHaveCount(0);
 });

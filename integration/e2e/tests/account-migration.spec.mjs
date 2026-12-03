@@ -135,7 +135,7 @@ test('a signed-out visit is sent to sign in rather than shown migration controls
   await page.goto('/settings/account');
 
   await expect(
-    page.getByRole('heading', { name: 'Sign in', exact: true }),
+    page.getByRole('heading', { name: 'Sign In', exact: true }),
     'the settings route asks for a session',
   ).toBeVisible();
   await expect(

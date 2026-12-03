@@ -128,7 +128,7 @@ test('an answer that keeps admin but omits one admin page keeps the area and exp
     'the tab strip does not offer the page the answer omitted',
   ).toHaveCount(0);
   await expect(
-    page.getByText('Last seven days', { exact: true }),
+    page.getByText('Last Seven Days', { exact: true }),
     'the overview still renders its own content',
   ).toBeVisible();
 
@@ -147,7 +147,7 @@ test('an answer that keeps admin but omits one admin page keeps the area and exp
     'the page paints its own explanation',
   ).toBeVisible();
   await expect(
-    page.getByText('Last seven days', { exact: true }),
+    page.getByText('Last Seven Days', { exact: true }),
     'the unserved page does not fall back to the dashboard',
   ).toHaveCount(0);
   await expect(

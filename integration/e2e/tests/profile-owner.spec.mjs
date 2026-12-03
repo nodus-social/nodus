@@ -1,4 +1,4 @@
-// The owner's own profile, reached both ways, keeps the customization controls
+// The owner's own profile, reached both ways, keeps its one door into Settings
 // and offers no relationship verb against itself.
 //
 // Both halves failed once and neither had a spec: the handle address matched the
@@ -28,12 +28,14 @@ test('the owner reaches their own profile by handle and by id, with no verbs', a
   for (const path of [`/@${acct}@nodus.test`, `/accounts/${accountId}`]) {
     await page.goto(path);
 
-    // The editor is the proof that this is the owner's screen and not the
-    // visitor's page: only the owner's profile receives one.
-    const controls = page.getByLabel('Profile pictures and banners');
-    await expect(controls, `the owner's editor at ${path}`).toBeVisible({
+    // The door into Settings is the proof that this is the owner's screen and
+    // not the visitor's page: only the owner's profile draws it, and pictures
+    // and banners are edited there rather than on the profile itself.
+    const door = page.locator('[data-profile-owner-door] a');
+    await expect(door, `the owner's door at ${path}`).toBeVisible({
       timeout: 30_000,
     });
+    await expect(door).toHaveAttribute('href', '/settings/profile');
 
     // Nobody follows, mutes or blocks themselves.
     for (const verb of VERBS) {

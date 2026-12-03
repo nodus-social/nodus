@@ -59,14 +59,14 @@ const ROUTES = [
     path: '/saved/bookmarks',
     label: 'Bookmarks',
     heading: 'Saved',
-    description: 'Your favourites and bookmarks, newest first.',
+    description: 'Your favourites and bookmarks, newest first',
     shelf: 'bookmark',
   },
   {
     path: '/saved/favourites',
     label: 'Favourites',
     heading: 'Saved',
-    description: 'Your favourites and bookmarks, newest first.',
+    description: 'Your favourites and bookmarks, newest first',
     shelf: 'favourite',
   },
   {
@@ -85,7 +85,7 @@ const ROUTES = [
     path: '/directory',
     label: 'People',
     heading: 'People',
-    description: 'Accounts this instance suggests, most active first.',
+    description: 'Accounts this instance suggests, most active first',
   },
 ];
 

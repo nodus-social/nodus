@@ -41,7 +41,7 @@ test('an uploaded image is published, listed in the drive and served', async ({ 
   };
 
   const chooser = page.waitForEvent('filechooser');
-  await composer.getByRole('button', { name: 'Add images, video or audio' }).click();
+  await composer.getByRole('button', { name: 'Media', exact: true }).click();
   await (await chooser).setFiles(upload);
 
   // The composer renders the decoded preview, not a filename chip.

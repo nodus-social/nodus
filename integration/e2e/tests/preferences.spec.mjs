@@ -71,7 +71,7 @@ test('the three groups paint their controls, and one change sends one key that s
     const groups = page.locator('[data-preference-group]');
     await expect(groups).toHaveCount(3);
     for (const [name, rows] of [
-      ['Posting defaults', 4],
+      ['Posting Defaults', 4],
       ['Reading', 3],
       ['Notifications', 2],
     ]) {

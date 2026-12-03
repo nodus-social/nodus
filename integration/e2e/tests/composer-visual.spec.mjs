@@ -25,7 +25,7 @@ test('composer with text and an attachment', async ({ page }) => {
   await page.keyboard.type('Shipping this with a screenshot.');
 
   const chooser = page.waitForEvent('filechooser');
-  await composer.getByRole('button', { name: 'Add images, video or audio' }).click();
+  await composer.getByRole('button', { name: 'Media', exact: true }).click();
   await (await chooser).setFiles(FIXTURE);
   await expect(composer.locator('img').first()).toBeVisible();
 
