@@ -51,6 +51,35 @@ Every mode checks its port before building or starting. If infra is down, a
 port is taken, or Postgres rejects the `.env` password, it exits with the
 command that fixes it instead of a sqlx stack trace.
 
+### Host-side `cargo test`
+
+`sqlx::test` creates and drops one database per test, so it needs a server
+where the login role has `CREATEDB`. The lab Postgres cannot serve that:
+`nodus-lab-postgres` publishes no host port, and `initdb/00-nodus.sh` creates
+`nodus` as a plain LOGIN role with neither `CREATEDB` nor superuser. The host
+has a scratch `nodus-test-pg` (pgvector:pg17) on `127.0.0.1:55432` with a
+`postgres` superuser. Nothing in `integration/` creates or removes it, and its
+password is in the container's environment rather than `integration/.env` —
+which is why guessing a URL fails.
+
+```sh
+eval "$(integration/scripts/test-db.sh)"     # DOCKER_HOST + DATABASE_URL
+cd nodus-backend && cargo test -p nodus-server-store
+```
+
+`test-db.sh --url` prints only the URL. It names the `postgres` maintenance
+database; `sqlx::test` creates its own databases beside it.
+
+The version split is the caveat: production runs PostgreSQL 15.19, while the
+lab and `nodus-test-pg` run pgvector:pg17. A migration proven locally is proven
+on 17, a major version production does not run. An ad-hoc `nodus-pg15`
+container exists on `127.0.0.1:55433`, but it is not maintained; do not treat it
+as a release gate.
+
+`55432` is also `dev.sh`'s default database port, so the scratch server and the
+host dev loop cannot own it at the same time. Stop the scratch container or
+repoint `NODUS_DEV_DB_PORT`.
+
 ### Full-stack fallback for a dirty tree
 
 When you need Caddy, HTTPS, peers, or an image that contains uncommitted code:
@@ -150,7 +179,19 @@ similar paths can become root-owned. The host loop avoids the shared backend
 `sudo chown -R "$USER":"$USER" integration/volumes web/dist target` before
 blaming cargo.
 
-**Port 5432 is not free.** An unrelated `nodus-postgres-1` runs on the host.
-The dev database deliberately uses `55432`; change it with
-`NODUS_DEV_DB_PORT` if that collides too. The same applies to the API and web
-ports (`NODUS_DEV_API_PORT`, `NODUS_DEV_WEB_PORT`).
+**Editing an applied migration breaks that database.** SQLx stores a checksum
+per applied migration in `_sqlx_migrations`. Edit a file after any database has
+run it (the lab volume included) and the row keeps the old checksum; the API
+then exits in a restart loop, for example
+`Error: migration 72 was previously applied but is missing in the resolved migrations`
+(or `... but has been modified`). Reconcile in place: drop the objects that
+migration created, delete its `_sqlx_migrations` row, and restart so the server
+re-applies it. Do not reach for `reset.sh`: it drops the volume and destroys
+the seeded evidence. Repeat for every database that ran the old file.
+
+**Port 5432 is not free.** An unrelated `nodus_postgres_1` compose project
+publishes `0.0.0.0:5432`, and `firecrawl-postgres` also runs on the host. The
+dev database deliberately uses `55432`; change it with `NODUS_DEV_DB_PORT` if
+that collides too (the scratch `nodus-test-pg` does hold it when running). The
+same applies to the API and web ports (`NODUS_DEV_API_PORT`,
+`NODUS_DEV_WEB_PORT`).

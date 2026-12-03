@@ -10,6 +10,10 @@ the code: `NODUS_TRY_HYDRATE=1` turns on the server-painted first page. To switc
 without a release, `systemctl edit nodus-ssr` and add `[Service]` plus
 `Environment=NODUS_TRY_HYDRATE=0`; the drop-in wins over the unit and survives restarts.
 
+Production runs PostgreSQL 15.19. The integration lab and the host-side test server run
+`pgvector:pg17`, so a migration proven in either is proven on 17 — not on the major
+version production runs.
+
 ## Release sequence
 
 `<stamp>` is any `[A-Za-z0-9._-]` suffix, usually a date. `OUT` is an artifact directory;
@@ -18,7 +22,8 @@ a non-empty one is only reused when `build.sh` wrote it (it must contain `BUILD-
 ```sh
 # 0. prove the pins compose: each workspace that consumes the SDK is `cargo check`ed
 #    against git ls-tree HEAD + git archive. `build.sh` runs this first too; this is the
-#    standalone, seconds-long answer.
+#    standalone, seconds-long answer. Re-run it after committing a gitlink bump: it reads
+#    HEAD, so before the bump it proves nothing about the commit you are pinning.
 deploy/check-pins.sh
 
 # 1. artifacts, from the submodule commits the superproject records (git ls-tree HEAD)
@@ -59,8 +64,17 @@ and the release proceeds.
   `nodus-backend` and `web` with `cargo check --workspace` (plus `nodus-web-client` for
   `wasm32-unknown-unknown`); tests and examples are outside it. The pinned context and
   target directory persist under `~/.cache/nodus-check-pins`, never `/tmp`, so a warm run
-  is seconds. **A matching pin is not the same as a composing pin.** (Unrelated:
-  `integration/scripts/check-pins.sh` compares running images' `nodus.pins` labels.)
+  is seconds. **A matching pin is not the same as a composing pin.**
+
+  The gate reads the pins the superproject records (`git ls-tree HEAD`, via
+  `deploy/pins.sh`), never the working tree and never a submodule's checked-out `HEAD`.
+  A green run before you bump a gitlink says nothing about the commit you are about to
+  pin; it tells the truth only after the bump is committed. That is how a `web` commit
+  that did not compile under `--target wasm32-unknown-unknown` reached a pin while four
+  workers measured around it. Bump, then re-run `deploy/check-pins.sh` before building.
+
+  (Unrelated: `integration/scripts/check-pins.sh` compares running images'
+  `nodus.pins` labels.)
 - Everything is built in `rust:1-bookworm` (glibc 2.36) because CT 118 and CT 100 run
   Debian 12. `build.sh` also reads each binary's highest `GLIBC_2.x` symbol and refuses a
   build that would need a newer one, so the release scripts' glibc gate is a second fence,

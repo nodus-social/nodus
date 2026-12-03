@@ -21,7 +21,7 @@ integration/
   Caddyfile              route ownership for the whole origin
   initdb/00-nodus.sh     the `nodus` role, database and extensions
   .env.example           every knob, no secrets
-  scripts/               build, up, down, reset, seed, e2e, ci, dev
+  scripts/               build, up, down, reset, seed, e2e, ci, dev, test-db
   docs/dev-loop.md       host loop vs full stack, timings, traps
   e2e/                   Playwright specs and baselines; run via scripts/e2e.sh
 ```
@@ -138,6 +138,24 @@ All containers are named `nodus-lab-*`; nothing publishes 5432.
 | `nodus-calc` | `nodus-lab-calc` | same image, role `calc` | 3000 | none: gRPC worker |
 | `nodus-web` | `nodus-lab-web` | `nodus-lab/web:0.1.0` | 3000 | `/healthz` |
 | `caddy` | `nodus-lab-caddy` | `nodus-lab/web:0.1.0` | **8080 → host**, 443 in-network | `/healthz` through the proxy |
+
+That is the whole core stack; `scripts/peers.sh up` adds the `nodus-lab-mastodon*`
+and `nodus-lab-misskey*` containers. Every one of them carries
+`com.docker.compose.project=nodus-lab`, which is the question to ask with
+"is this ours?". Anything else named `nodus*` is not this lab:
+
+| stray | what it is |
+| --- | --- |
+| `nodus_postgres_1` | an unrelated compose project publishing `0.0.0.0:5432` |
+| `firecrawl-postgres` | Firecrawl's database, internal `5432/tcp` only |
+| `nodus-test-pg` | scratch pgvector:pg17 on `127.0.0.1:55432` for host-side `cargo test`; no compose labels, no owner here |
+| `nodus-pg15` | ad-hoc pgvector:pg15 on `127.0.0.1:55433`, not maintained |
+
+`scripts/prune-strays.sh` is not a container cleaner: it deletes statuses and
+reactions that failed e2e specs left on the lab API (`seed.sh` calls it). There
+is no script that prunes stray containers; `reset.sh` only removes containers
+labelled for this checkout's compose project, so the strays above are left
+alone deliberately.
 
 One image per role rather than one all-in-one container: a test can restart a
 single process (`docker restart nodus-lab-feed`) without losing the others. The
@@ -545,3 +563,8 @@ podman restart nodus-lab-feed        # one role at a time, by design
 If `up.sh` times out, the usual causes are the port being taken (change
 `NODUS_HTTP_PORT`), `nodus-calc` missing `TOKEN_ENC_KEY` (the script fills it),
 or a bootstrap race from stale volumes (run `reset.sh`).
+
+For host-side `cargo test`, run `eval "$(integration/scripts/test-db.sh)"`;
+`docs/dev-loop.md` explains why the lab database cannot be used and the
+PostgreSQL 15.19 / pg17 version split. That file's Traps section also covers
+editing an already-applied migration (and why `reset.sh` is the wrong fix).
