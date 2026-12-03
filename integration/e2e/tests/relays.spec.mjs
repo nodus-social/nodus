@@ -3,8 +3,8 @@
 // refuses an ordinary session.
 //
 // The screen case is the one no other spec covers: it signs in the way an
-// operator does, walks the Administration door and the Relays tab with the
-// app's own links, and submits an inbox the instance refuses. Nothing is
+// operator does, walks the Administration door and the Relays section link with
+// the app's own links, and submits an inbox the instance refuses. Nothing is
 // subscribed — the instance rejects the URL before it writes a row — and the
 // sentence under test is the one the instance answered with, compared to the
 // text the screen painted.
@@ -76,13 +76,13 @@ async function unsubscribe(request, session, id, allowed) {
   return response;
 }
 
-// The administration door and its section strip are drawn in the desktop rail;
-// narrow shells put the area behind no door at all, so the screen case runs where
-// the path it walks exists.
+// The administration door and its grouped sidebar are drawn in the desktop
+// rail; narrow shells put the area behind no door at all, so the screen case
+// runs where the path it walks exists.
 function desktopOnly(testInfo) {
   test.skip(
     testInfo.project.name !== 'desktop',
-    'the administration door and its tab strip are pinned in the desktop rail',
+    'the administration door and its grouped sidebar are pinned in the desktop rail',
   );
 }
 
@@ -106,11 +106,13 @@ test('the relays screen paints the instance sentence when it refuses an inbox', 
   ).toHaveLength(0);
 
   // The postal path, not a URL: page.goto() after sign-in would drop the
-  // session, so the door and the tab are the app's own anchors.
+  // session, so the door and the section link are the app's own anchors.
   await page.getByRole('link', { name: 'Administration', exact: true }).click();
-  const relaysTab = page.getByRole('tab', { name: 'Relays', exact: true });
-  await expect(relaysTab, 'the area offers the Relays section').toBeVisible();
-  await relaysTab.click();
+  const relaysLink = page
+    .locator('nav[aria-label="Administration"]')
+    .getByRole('link', { name: 'Relays', exact: true });
+  await expect(relaysLink, 'the area offers the Relays section').toBeVisible();
+  await relaysLink.click();
   await page.waitForURL(/\/admin\/relays$/, { timeout: 30_000 });
 
   await expect(

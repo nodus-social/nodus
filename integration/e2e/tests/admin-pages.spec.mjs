@@ -2,15 +2,15 @@
 // serve says so in its own words.
 //
 // The mutation is one name. The lab's live `/api/v1/meta` answer is read first
-// and every name kept; only `admin_topology` is dropped, so a door or a tab that
+// and every name kept; only `admin_topology` is dropped, so a door or a link that
 // disappears here disappeared because that one page was refused, not because
 // the test replaced the server with a smaller fiction.
 //
 // `admin` staying in the answer is the operator's rule: omit the specific
 // administration page that is not supported, never the administration area.
-// The area's door, heading and strip are pinned below; the missing page's own
-// sentence is `Surface::absent` (web/crates/ui/src/capabilities/surface/rows.rs)
-// painted by `<UnservedPage/>`. The page's address and tab are the product's,
+// The area's door, heading and grouped sidebar are pinned below; the missing page's
+// own sentence is `Surface::absent` (web/crates/ui/src/capabilities/surface/rows.rs)
+// painted by `<UnservedPage/>`. The page's address and label are the product's,
 // `system` and "System": the section's slug is `system` even though its subject
 // is topology (web/crates/pages/src/pages/admin/mod.rs).
 
@@ -27,7 +27,7 @@ const TOPOLOGY_SENTENCE = 'This instance does not serve the topology view.';
 function desktopOnly(testInfo) {
   test.skip(
     testInfo.project.name !== 'desktop',
-    'the administration door and its tab strip are pinned in the desktop rail',
+    'the administration door and its grouped sidebar are pinned in the desktop rail',
   );
 }
 
@@ -117,31 +117,37 @@ test('an answer that keeps admin but omits one admin page keeps the area and exp
   expect(await staffCardSettled(page, 1), 'the staff card survives').toBe(true);
 
   await navigate(page, '/admin/overview');
-  const strip = page.locator('[role="tablist"]').first();
-  await expect(strip, 'the area draws its strip').toBeVisible();
+  const sidebar = page.locator('nav[aria-label="Administration"]');
+  await expect(sidebar, 'the area draws its grouped sidebar').toBeVisible();
   await expect(
-    page.getByRole('tab', { name: 'Overview', exact: true }),
-    'a served page still has its tab',
-  ).toBeVisible();
+    sidebar.getByRole('link', { name: 'Overview', exact: true }),
+    'a served page is still a section link',
+  ).toHaveAttribute('aria-current', 'page');
   await expect(
-    page.getByRole('tab', { name: 'System', exact: true }),
-    'the tab strip does not offer the page the answer omitted',
+    sidebar.locator('a[aria-current="page"]'),
+    'exactly one section is current',
+  ).toHaveCount(1);
+  await expect(
+    sidebar.getByRole('link', { name: 'System', exact: true }),
+    'the sidebar does not offer the page the answer omitted',
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole('tablist'),
+    'administration is a link list, not a tab strip',
   ).toHaveCount(0);
   await expect(
     page.getByText('Last Seven Days', { exact: true }),
     'the overview still renders its own content',
   ).toBeVisible();
 
-  await prepareVisualPage(page, strip);
-  await expect(strip).toHaveScreenshot('admin-area-missing-system-tab.png');
-
-  // A direct visit is the address a reader follows, not a tab the stripped
-  // strip no longer offers: the page has to explain itself.
+  // A direct visit is the address a reader follows, not a link the filtered
+  // sidebar does not offer: the page has to explain itself.
   await navigate(page, '/admin/system');
   await expect(
     page.getByRole('heading', { name: 'Administration', exact: true }),
     'the area heading stays',
   ).toBeVisible();
+  await expect(sidebar, 'the grouped sidebar stays').toBeVisible();
   await expect(
     page.getByText(TOPOLOGY_SENTENCE, { exact: true }),
     'the page paints its own explanation',
