@@ -59,6 +59,26 @@ export async function unfavouriteStatus(request, session, id) {
   }
 }
 
+export async function bookmarkStatus(request, session, id) {
+  const response = await request.post(
+    `${API_BASE}/api/v1/statuses/${id}/bookmark`,
+    { headers: authHeaders(session) },
+  );
+  await expectOk(response, `POST /api/v1/statuses/${id}/bookmark`);
+}
+
+export async function unbookmarkStatus(request, session, id) {
+  const response = await request.delete(
+    `${API_BASE}/api/v1/statuses/${id}/bookmark`,
+    { headers: authHeaders(session) },
+  );
+  if (response.status() !== 200 && response.status() !== 404) {
+    throw new Error(
+      `DELETE /api/v1/statuses/${id}/bookmark failed with HTTP ${response.status()}`,
+    );
+  }
+}
+
 export async function lookupAccount(request, session, acct) {
   const response = await request.get(
     `${API_BASE}/api/v1/accounts/lookup?acct=${acct}`,
