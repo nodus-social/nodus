@@ -187,11 +187,16 @@ test('both formats read a library the API created, with no seeded row', async ({
     await expect(page.locator('[data-page]')).toHaveCount(0);
     await page.getByRole('button', { name: 'Open' }).click();
 
-    // 3+4: one picture is a single page, alone on the right of a right-bound book.
+    // 3+4: one picture is a single page, alone in the right-hand cell of a
+    // right-bound book. Measure against the spread, not the viewport: below
+    // `xl` the app's scrollbar narrows the content box, so half the viewport
+    // is not the spread's midpoint.
+    const spread = await page.locator('[data-spread]').boundingBox();
+    expect(spread, 'the spread is painted').not.toBeNull();
     const first = await page.locator('[data-page="1"]').boundingBox();
     expect(first, 'the first picture is page 1').not.toBeNull();
-    expect(first.x, 'a lone page sits on the right').toBeGreaterThan(
-      page.viewportSize().width / 2,
+    expect(first.x, 'a lone page sits in the right-hand cell').toBeGreaterThanOrEqual(
+      spread.x + spread.width / 2,
     );
 
     // Two pictures are one spread: page 2 on the right, page 3 on the left.
