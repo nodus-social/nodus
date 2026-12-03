@@ -25,6 +25,22 @@ feature_count_from_source() {
 }
 
 EXPECTED_FEATURES=${EXPECTED_FEATURES:-$(feature_count_from_source)}
+
+# Highest migration number in the backend checkout. The same checkout that says how many
+# features the build publishes also says which migrations the release carries; empty when
+# the directory is absent, so an odd checkout makes the check say so instead of guessing.
+migrations_max_from_source() {
+    local repo dir
+    repo=${REPO:-$(git rev-parse --show-toplevel 2>/dev/null || true)}
+    [ -n "$repo" ] || return 0
+    dir="$repo/nodus-backend/crates/store/migrations"
+    [ -d "$dir" ] || return 0
+    ls "$dir"/*.sql 2>/dev/null | sed 's#.*/##; s/^0*//; s/_.*//' | sort -n | tail -n 1
+}
+MIGRATIONS_MAX=${MIGRATIONS_MAX:-$(migrations_max_from_source)}
+DB_BACKUP_DIR=${DB_BACKUP_DIR:-/var/backups/nodus-host}
+MIN_DB_OBJECTS=${MIN_DB_OBJECTS:-100}
+SKIP_DB_BACKUP=${SKIP_DB_BACKUP:-0}
 ROLES=(calc scan prune feed media api)
 BACKUPS_READY=0
 
@@ -44,9 +60,17 @@ usage: release-118.sh <artifact-dir> <stamp>
 
   artifact-dir  directory holding nodus-calc, nodus-scan, nodus-prune,
                 nodus-feed, nodus-media and nodus-api
-  stamp         suffix for the backups: /usr/local/bin/<name>.bak-<stamp>
+  stamp         suffix for the backups: /usr/local/bin/<name>.bak-<stamp>, and the
+                database dump name /var/backups/nodus-host/nodus-<stamp>.dump
 
-Environment: HOST (default root@hyper.luxuride.eu), CT (default 118)
+Environment: HOST (default root@hyper.luxuride.eu), CT (default 118),
+             DB_BACKUP_DIR (default /var/backups/nodus-host),
+             MIN_DB_OBJECTS (default 100), SKIP_DB_BACKUP (default 0)
+
+Before any binary moves, the database named by NODUS_DATABASE_URL in
+/etc/nodus-backend.env on CT 118 is dumped with pg_dump -Fc and the archive is read back
+with pg_restore --list. A release whose checkout carries an unapplied migration cannot
+skip this; SKIP_DB_BACKUP=1 is only honoured when nothing is pending.
 USAGE
 }
 
@@ -56,6 +80,8 @@ host_run() {
     {
         printf 'set -euo pipefail\n'
         printf 'CT=%q\nSTAMP=%q\nNAME=%q\n' "$CT" "$STAMP" "${1:-}"
+        printf 'DB_BACKUP_DIR=%q\nMIN_DB_OBJECTS=%q\nSKIP_DB_BACKUP=%q\nMIGRATIONS_MAX=%q\n' \
+            "$DB_BACKUP_DIR" "$MIN_DB_OBJECTS" "$SKIP_DB_BACKUP" "$MIGRATIONS_MAX"
         cat
     } | ssh "$HOST" bash -s
 }
@@ -163,7 +189,7 @@ REMOTE
 # role list deliberately stays the artifact list, because a twin has no artifact of its
 # own.
 restart_twins() {
-    local twin code='' i
+    local twin code=''
     for twin in nodus-api2 nodus-media2; do
         # host_run forwards its argument as NAME for the quoted heredoc below.
         host_run "$twin" <<'REMOTE'
@@ -412,6 +438,96 @@ REMOTE
     log "   $name staged sha256=$ct_sha"
 }
 
+# Dumps the database the API actually uses, before any binary or migration moves.
+#
+# The container's own postgres is not it. `NODUS_DATABASE_URL` in /etc/nodus-backend.env
+# points at 10.0.1.8 (CT 106); the postgres inside 118 holds a stale `nodus` with 18
+# migrations that the API never opens, so a dump taken locally looks like a backup and
+# restores nothing production wrote. Read the URL, dump with pg_dump on 118 (15.x client
+# against a 15.x server), and read the archive back: a dump nobody has listed is a file.
+#
+# `pg_stat_archiver` is not the safety check either: CT 106 runs archive_mode=off and
+# ships WAL with pg_receivewal, so this logical dump is the object-level restore point.
+database_backup() {
+    local result
+    result=$(
+        host_run <<'REMOTE'
+set -u
+url=$(pct exec "$CT" -- sed -n 's/^NODUS_DATABASE_URL=//p' /etc/nodus-backend.env | tail -n 1 | tr -d '\r')
+case $url in
+'')
+    echo "FAIL: /etc/nodus-backend.env on CT $CT has no NODUS_DATABASE_URL" >&2
+    exit 1
+    ;;
+postgres://* | postgresql://*) ;;
+*)
+    echo "FAIL: NODUS_DATABASE_URL on CT $CT is not a postgres URL" >&2
+    exit 1
+    ;;
+esac
+shown=$(printf '%s' "$url" | sed 's#//[^@/]*@#//***@#')
+
+applied=$(pct exec "$CT" -- psql "$url" -X -tA -c \
+    'select coalesce(max(version), 0) from _sqlx_migrations' 2>/dev/null | tr -d '[:space:]' || true)
+case $applied in
+'' | *[!0-9]*)
+    echo "FAIL: cannot read _sqlx_migrations from $shown; the dump was not attempted" >&2
+    exit 1
+    ;;
+esac
+pending=0
+if [ -n "$MIGRATIONS_MAX" ] && [ "$applied" -lt "$MIGRATIONS_MAX" ]; then
+    pending=1
+    echo "   $shown at migration $applied; this release carries $((applied + 1))..$MIGRATIONS_MAX"
+else
+    echo "   $shown at migration $applied"
+fi
+
+if [ "$SKIP_DB_BACKUP" = 1 ]; then
+    if [ "$pending" = 1 ]; then
+        echo "FAIL: SKIP_DB_BACKUP=1 but this release carries migration(s) $((applied + 1))..$MIGRATIONS_MAX" >&2
+        echo "      refusing to skip the only logical restore point; unset SKIP_DB_BACKUP" >&2
+        exit 1
+    fi
+    echo "   SKIP_DB_BACKUP=1: nothing pending, database backup skipped"
+    exit 0
+fi
+
+mkdir -p "$DB_BACKUP_DIR"
+out=$DB_BACKUP_DIR/nodus-$STAMP.dump
+pct exec "$CT" -- pg_dump --format=custom "$url" >"$out"
+size=$(stat -c %s "$out")
+if [ "$size" -le 0 ]; then
+    echo "FAIL: pg_dump wrote an empty file to $out" >&2
+    exit 1
+fi
+objects=$(pct exec "$CT" -- pg_restore --list <"$out" 2>/dev/null | grep -vcE '^;|^[[:space:]]*$' || true)
+case $objects in
+'' | *[!0-9]*)
+    echo "FAIL: $out does not list with pg_restore; it is not a valid archive" >&2
+    exit 1
+    ;;
+esac
+if [ "$objects" -lt "$MIN_DB_OBJECTS" ]; then
+    echo "FAIL: $out lists only $objects objects (want at least $MIN_DB_OBJECTS); refusing a dump this small" >&2
+    exit 1
+fi
+# Listed once into a variable: piping a second time and stopping at `grep -q` would SIGPIPE
+# pg_restore, and pipefail turns that into a failed release on a perfectly good dump.
+listing=$(pct exec "$CT" -- pg_restore --list <"$out" 2>/dev/null)
+case $listing in
+*"TABLE DATA"*) ;;
+*)
+    echo "FAIL: $out lists no TABLE DATA entries; it restores no rows" >&2
+    exit 1
+    ;;
+esac
+echo "   database backup $out: $size bytes, $objects objects, table data present"
+REMOTE
+    ) || return 1
+    printf '%s\n' "$result"
+}
+
 backup_live() {
     local name=$1 out
     out=$(
@@ -630,6 +746,8 @@ main() {
 
     log "-- phase 1: stage and verify every binary --"
     for role in "${ROLES[@]}"; do push_artifact "nodus-$role"; done
+    log "-- phase 1b: back up the database the API uses, before any migration runs --"
+    database_backup
     log "-- phase 2: back up every live binary and verify the backup --"
     for role in "${ROLES[@]}"; do backup_live "nodus-$role"; done
     BACKUPS_READY=1
