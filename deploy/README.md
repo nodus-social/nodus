@@ -65,6 +65,33 @@ The release scripts also verify the artifact set itself: `BUILD-INFO` must name 
 `BUILD-INFO` is treated as hand-built — one line in the log says the pins are unverified,
 and the release proceeds.
 
+Every release leaves a record under `deploy/releases/` (pins, what landed where, backups,
+rollback), and the newest one is the first thing to read before the next.
+
+## Backups
+
+`release-118.sh` now dumps the production database before it installs anything. It reads
+`NODUS_DATABASE_URL` from `/etc/nodus-backend.env` on CT 118 and dumps **that** server: the
+postgres inside 118 is a leftover holding a stale `nodus` (18 migrations) the API never
+opens, while production is on CT 106 (`10.0.1.8`, PostgreSQL 15.20). The dump is
+`pg_dump -Fc` to `/var/backups/nodus-host/nodus-<stamp>.dump` on the hypervisor, verified
+by `pg_restore --list` (it must read, carry table data, and list at least
+`MIN_DB_OBJECTS`, 100 by default). A release whose checkout carries a migration the
+database has not applied cannot skip it; `SKIP_DB_BACKUP=1` is the documented bypass and
+is refused in exactly that case.
+
+The physical chain on CT 106 is real but easy to misread. `archive_mode = off` is
+deliberate: WAL leaves through a `pg_receivewal` slot (`pg_receivewal_service`) into
+`/var/backups/postgresql/15-main/wal` and is shipped to the Hetzner Storage Box
+(`/mnt/pg_archive/wal`), so `pg_stat_archiver` reporting 0 archived segments says nothing
+about safety, and the 49 local `.gz` segments are that receiver's buffer, not an archive
+without a base. Base backups exist too — `pg-basebackup-hetzner.timer` writes weekly into
+`/mnt/pg_archive/basebackup` (two retained, `20261123T014645` and `20261130T014844`, each
+with a `backup_manifest` that `pg_hetzner_retention.sh` reads). The gaps that do matter:
+the newest base backup is up to a week old, and `pg_dump@15-main.timer` is masked, so the
+only logical dump is the one the release takes. Do not rely on the physical chain for a
+single-table restore; use the release dump.
+
 ## Build notes
 
 - `deploy/check-pins.sh` is the composition gate. Every recorded gitlink can match its
