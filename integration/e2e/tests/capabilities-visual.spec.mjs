@@ -29,6 +29,10 @@
 // the difference measured (maxDiffPixels is 40): full without the grant, 737 px;
 // absent with `admin` left in the answer, 463 px; Mastodon with the real Nodus
 // answer, 737 px. A baseline that would pass with the bug present is worthless.
+// Those counts were measured before the instance published `libraries`. That
+// door now joins the LIBRARY card, so the full rail gains a row (640 -> 664
+// px); the absent shot keeps its forced 640 px frame and the row shifts its
+// contents. The counts above were not re-measured after the row.
 //
 // web 17f66d6 ("rail: draw a group's heading only when something survives under
 // it") made `served_entries` the single capability filter and `section_is_drawn`
