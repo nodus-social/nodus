@@ -331,7 +331,7 @@ run_k6() {
     set +e
     engine run --rm --network host \
         --user "$CONTAINER_USER" \
-        -v "$LOAD_DIR:/load" \
+        -v "$LOAD_DIR:/load:z" \
         "$K6_IMAGE" run \
         --summary-export "/load/out/$name.json" \
         -e "BASE_URL=$BASE" \

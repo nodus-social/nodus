@@ -133,7 +133,7 @@ services:
       - --adapter
       - caddyfile
     volumes:
-      - ./Caddyfile.load:/etc/caddy/Caddyfile.load:ro
+      - ./Caddyfile.load:/etc/caddy/Caddyfile.load:ro,z
       - load-caddy-data:/var/lib/nodus/caddy
     ports:
       - "127.0.0.1:18100:8080"
