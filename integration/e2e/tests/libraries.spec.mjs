@@ -240,7 +240,10 @@ test('both formats read a library the API created, with no seeded row', async ({
         const response = await request.get(`${BASE_URL}/api/v1/libraries/${book.id}/progress`, {
           headers: authHeaders(session),
         });
-        return (await response.json()).progress?.status_id ?? null;
+        // `GET …/progress` answers the record itself, not a `{"progress": …}`
+        // envelope (web c92d6a0 has the reader take the same bare shape). `status_id`
+        // is the status the position is keyed by, which is what the book restores.
+        return (await response.json()).status_id ?? null;
       })
       .toBe(pair.id);
 
