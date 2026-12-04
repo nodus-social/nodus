@@ -293,3 +293,64 @@ Never rerun `seed.py` against a database that is being measured.
   move by 10-20% between runs.
 - **Capacity projections** — none are given. Extrapolating from one process
   with a 10-connection pool to a deployment would be a guess, not a measurement.
+
+## Update 2026-12-04 — the ceiling after the lock fix, and the projection this note declined
+
+This note ended with "capacity projections — none are given" because one process
+behind a 10-connection pool was not a basis for one. The 2026-12-03b and
+2026-12-04 runs changed that: the `oauth_token.last_used_at` serialisation is
+gone, the curve and its knee are measured at eight concurrency levels, and the
+bottleneck is identified as the connection pool rather than CPU. The full write-up
+with per-stage variance, per-endpoint latency and artifacts is
+[`RESULTS-2026-12-04.md`](RESULTS-2026-12-04.md); this section is the delta.
+
+**What changed since this note was written.** The 2026-11-23 conclusions below
+(auth 100–177 req/s, anonymous ~2,560 req/s, p99 1,121 ms at 241 VUs, ceiling =
+the 10 DB connections) were taken before `nodus-backend 14007a6`. That commit
+stopped every authenticated request from locking one `oauth_token` row; on the
+current image 800 VUs sustain **5,511 req/s at p99 239 ms** with 0 errors and 0
+`Lock` sessions. The pre-fix numbers here are history, not this stack's
+capacity.
+
+**The ceiling, measured.** Throughput peaks at **5,511–5,551 req/s around
+800–1,200 VUs** and stays within 5.2–5.5k up to 6,400 VUs (−4.1 % at the top).
+Latency is what fails: p50 is linear in VUs (139 ms at 800 → 1,165 ms at 6,400),
+p99 crosses 500 ms at **1,600 VUs** and 1 s at **4,800 VUs**. Throughput does not
+collapse; the tail does.
+
+**The limiting resource.** Not CPU: the API uses **3.60 of 32 cores** at 3,200
+VUs with no cgroup throttle and no hot thread (0.65 ms CPU per request), the
+media worker is idle, and the generator is at 1.36 cores. The gate is the
+**10-slot database pool** (`NODUS_DATABASE_CONNECTIONS=10`) — 10 slots at
+5.5k req/s is ~1.8 ms of pool occupancy per request, which is exactly the
+linear-queue shape observed. This is an inference from the queue signature plus
+the pool size, not a measured pool wait; raising the pool to 20 and re-running
+3,200 VUs is the discriminating test and is the first thing the next run should
+do. This note's earlier "ceiling is the 10 DB connections" *direction* holds, but
+its absolute rate was ~30× too low because auth was serialised at the time.
+
+**The projection, with its assumptions.** At a sustained **4,000 req/s** (73 %
+of the ceiling, between 1,200 and 1,600 VUs, p99 355–553 ms) and assuming 10 API
+requests per session, 4 sessions per DAU per day (40 req/DAU/day), 25 % of daily
+traffic in the peak hour, DAU/MAU 0.4, and the measured request-weighted payload
+of **31.6 kB** (home 30,905 B, notifications 49,431 B, profile 744 B, profile
+statuses 31,016 B):
+
+- **≈1.4 M DAU / ≈3.6 M MAU**, ≈1.0 Gbit/s of response body (~174 MB/s at the
+  ceiling, 1.39 Gbit/s). Halving sessions or quartering peak share doubles and
+  triples it, so the honest range is **1–4 M MAU**; at the raw ceiling the same
+  arithmetic gives ≈2 M DAU / ≈5 M MAU at p99 1.9 s.
+- **≈40,000 simultaneously-reading users** at 4,000 req/s with 10 s think time
+  (≈50,000 at the ceiling); 1,200–2,400 zero-think-time VUs is the same load
+  without the pauses.
+- This is a **traffic** estimate only: uploads, websockets, federation delivery
+  and multi-node topology are not in the measured mix, and the lab origin is
+  loopback, so a real deployment needs ≥2×10 Gbit/s of egress or a CDN in front
+  before it reaches this host's CPU limit.
+
+**Two corrections to how this note measured things.** (1) `podman stats
+--no-stream` CPU% is not percent-of-one-core on this host — identical stages
+read 10.9 % and 68.0 % while the cgroup said 3.6 cores; read `cpu.stat`. (2) The
+2026-12-03b image was labelled `nodus.pins=unknown` and is 2.5× slower at 800 VUs
+than the current pin-gated image at the same source commit; do not mix the two
+curves.
