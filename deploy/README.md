@@ -66,7 +66,8 @@ The release scripts also verify the artifact set itself: `BUILD-INFO` must name 
 and the release proceeds.
 
 Every release leaves a record under `deploy/releases/` (pins, what landed where, backups,
-rollback), and the newest one is the first thing to read before the next.
+rollback), and the newest one is the first thing to read before the next: the current
+newest is [`deploy/releases/2026-12-04.md`](releases/2026-12-04.md).
 
 ## Backups
 
