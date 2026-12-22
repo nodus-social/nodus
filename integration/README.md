@@ -200,22 +200,17 @@ superproject, and prints what it resolved:
 
 ```text
 resolving pinned commits ...
-  nodus-backend  16a5ce20097e1129cc4e10e51ff5f168fd00481e
-  recommender    352cf507aebc3e23a8ef1d0329d8c91af638cb1d
-  sdk            b32b53275fe754498dcf4f97584412ff4bf77eb8
-  server-sdk     8baa97d61a10971ab8d609410c9bb226aef4a9bb (lab override; the gitlink records dba7629…)
-  web            2428dfe86dbf6cd5ee5bf39f06a1815a9683f5c3
+  nodus-backend  9352e42104af238e6e77e21039f6e4d80c63de66
+  recommender    0123b37d94860036848e9ecbbcd03e849e2dca94
+  sdk            7b60f30609275188265bc4985679570dced36b41
+  server-sdk     cd0701d5a286b2122b9c063b1ab9a510b36ef7e7
+  web            9d9867645cf148b286375d6c6840a261d0f7bbfa
 ```
 
 That output is part of a green run: a dirty submodule prints a warning and a
 HEAD/pin mismatch note, so nobody can mistake a passing lab for coverage of
-uncommitted work.
-
-The `server-sdk` override exists because the recorded pins disagree:
-`nodus-backend` 16a5ce2 imports `HttpSigner`, which only exists from
-`server-sdk` 8baa97d. The override is one variable at the top of
-`scripts/build.sh`; delete it once `git ls-tree HEAD server-sdk` reports 8baa97d
-which the CI preflight already requires.
+uncommitted work. Every image builds from the recorded gitlink; there is no
+per-submodule pin override.
 
 Two escape hatches:
 
