@@ -66,14 +66,20 @@ Environment: HOST (default root@hyper.luxuride.eu), CT (default 100),
 USAGE
 }
 
-# Runs a bash script on the Proxmox host. CT, STAMP, UNIT and PREFLIGHT_PORT are
+# Runs a bash script on the Proxmox host. CT, STAMP, UNIT, PREFLIGHT_PORT and SITE are
 # exported as shell variables, so the body can stay a quoted heredoc and never be
-# expanded here.
+# expanded here. Extra NAME=VALUE arguments are assigned on the remote shell the same
+# way, %q-quoted, so a path or stamp the caller holds is passed as data; a later STAMP=
+# argument overrides the global one.
 # The host login shell is fish, hence `ssh ... bash -s` rather than a command string.
 host_run() {
     {
         printf 'set -euo pipefail\n'
         printf 'CT=%q\nSTAMP=%q\nUNIT=%q\nPREFLIGHT_PORT=%q\nSITE=%q\n' "$CT" "$STAMP" "$UNIT" "$PREFLIGHT_PORT" "$SITE"
+        local pair
+        for pair in ${1+"$@"}; do
+            printf '%s=%q\n' "${pair%%=*}" "${pair#*=}"
+        done
         cat
     } | ssh "$HOST" bash -s
 }
@@ -176,20 +182,20 @@ push_artifact() {
     local_sha=$(sha256sum "$src" | cut -d' ' -f1)
     scp -q "$src" "$HOST:$dest"
     host_sha=$(
-        host_run <<REMOTE
-sha256sum "$dest" | cut -d' ' -f1
+        host_run DEST="$dest" <<'REMOTE'
+sha256sum "$DEST" | cut -d' ' -f1
 REMOTE
     )
     [ "$host_sha" = "$local_sha" ] || {
         log "FAIL: host staging sha $host_sha != local $local_sha for $dest"
         return 1
     }
-    host_run <<REMOTE
-pct push "$CT" "$dest" "$dest"
+    host_run DEST="$dest" <<'REMOTE'
+pct push "$CT" "$DEST" "$DEST"
 REMOTE
     ct_sha=$(
-        host_run <<REMOTE
-pct exec "\$CT" -- sha256sum "$dest" | cut -d' ' -f1
+        host_run DEST="$dest" <<'REMOTE'
+pct exec "$CT" -- sha256sum "$DEST" | cut -d' ' -f1
 REMOTE
     )
     [ "$ct_sha" = "$local_sha" ] || {
@@ -197,6 +203,25 @@ REMOTE
         return 1
     }
     log "   staged $dest sha256=$ct_sha"
+}
+
+# A stamp names one release's backups. Taking a backup over an existing stamp would
+# replace the only copy of an earlier release before `swap` gets the chance to refuse
+# it, so all four paths are checked before phase 2 writes any of them.
+require_fresh_backups() {
+    host_run <<'REMOTE'
+pct exec "$CT" -- bash -c '
+  set -euo pipefail
+  for live in /srv/nodus /usr/local/bin/nodus-server /etc/caddy/nodus.caddy /etc/systemd/system/nodus-ssr.service; do
+    bak=$live.bak-$1
+    if [ -e "$bak" ]; then
+      echo "backup $bak already exists; refusing to overwrite a previous release" >&2
+      exit 1
+    fi
+  done
+  echo "   no backup with stamp $1 exists yet"
+' _ "$STAMP"
+REMOTE
 }
 
 # The live binary is copied and the copy is hashed before anything else moves: a
@@ -409,12 +434,13 @@ preflight_binary() {
 pct exec "$CT" -- bash -c '
   set -uo pipefail
   port=$1
+  site=$2
   log=/tmp/nodus-preflight.log
   chmod 755 /root/nodus-web-server.new
   NODUS_LISTEN=127.0.0.1:$port \
   NODUS_ASSET_DIR=/srv/nodus.new \
   NODUS_SESSIONS=/tmp/nodus-preflight-sessions.json \
-  NODUS_INSTANCE_HOST=nodus.luxuride.eu \
+  NODUS_INSTANCE_HOST=$site \
   NODUS_TRY_HYDRATE=1 \
   RUST_LOG=info \
     timeout 15 /root/nodus-web-server.new >"$log" 2>&1 &
@@ -436,7 +462,7 @@ pct exec "$CT" -- bash -c '
   fi
   echo "   preflight: /healthz 200 on 127.0.0.1:$port from the staged tree"
   rm -f "$log" /tmp/nodus-preflight-sessions.json
-' _ "$PREFLIGHT_PORT"
+' _ "$PREFLIGHT_PORT" "$SITE"
 REMOTE
 }
 
@@ -571,7 +597,7 @@ REMOTE
 do_rollback() {
     local stamp=$1 code served
     log "=== rolling back CT $CT to .bak-$stamp ==="
-    host_run <<'REMOTE'
+    host_run STAMP="$stamp" <<'REMOTE'
 pct exec "$CT" -- bash -c '
   set -euo pipefail
   live=/srv/nodus
@@ -581,6 +607,7 @@ pct exec "$CT" -- bash -c '
   binbak=$bin.bak-$1
   caddy=/etc/caddy/nodus.caddy
   caddybak=$caddy.bak-$1
+  main=/etc/caddy/Caddyfile
   unit=/etc/systemd/system/nodus-ssr.service
   unitbak=$unit.bak-$1
   [ -d "$bak" ] || { echo "missing tree backup $bak" >&2; exit 1; }
@@ -596,6 +623,12 @@ pct exec "$CT" -- bash -c '
   install -o root -g root -m 644 "$unitbak" "$unit"
   systemctl daemon-reload
   systemctl start nodus-ssr
+  if ! out=$(caddy validate --config "$main" 2>&1); then
+    printf "%s\n" "$out" | sed "s/^/   /" >&2
+    echo "FAIL: caddy validate rejected the restored $caddy; Caddy keeps its loaded config and is not reloaded" >&2
+    exit 1
+  fi
+  echo "   caddy validate --config $main: valid"
   systemctl reload caddy
   echo "   restored $live from $bak, $bin from $binbak, $caddy from $caddybak, and $unit from $unitbak"
 ' _ "$STAMP"
@@ -626,7 +659,7 @@ REMOTE
 }
 
 deploy_failed() {
-    local code=${1:-1}
+    local code=${1:-1} rollback_err=0
     trap - ERR
     set +e
     printf '\n*** DEPLOY FAILED (status %s) ***\n' "$code" >&2
@@ -639,25 +672,29 @@ deploy_failed() {
                 restore_caddy
             ) || {
                 printf 'ROLLBACK FAILED: could not restore /etc/caddy/nodus.caddy; inspect now.\n' >&2
-                cleanup_staging
-                exit 2
+                rollback_err=1
             }
         fi
         if [ "$UNIT_INSTALLED" = 1 ]; then
             # daemon-reload has already read the new unit, so put the previous one back
-            # before a later service restart can pick it up.
+            # before a later service restart can pick it up. Attempted even when the
+            # caddy restore failed: one restore failing must not leave the other behind.
             (
                 set -e
                 restore_unit
             ) || {
                 printf 'ROLLBACK FAILED: could not restore /etc/systemd/system/nodus-ssr.service; inspect now.\n' >&2
-                cleanup_staging
-                exit 2
+                rollback_err=1
             }
         fi
-        printf 'The live tree and binary never moved; production is untouched, nothing to roll back.\n' >&2
+        if [ "$rollback_err" = 0 ]; then
+            printf 'The live tree and binary never moved; production is untouched, nothing to roll back.\n' >&2
+            cleanup_staging
+            exit "$code"
+        fi
+        printf 'ROLLBACK FAILED: production files were not fully restored; inspect now.\n' >&2
         cleanup_staging
-        exit "$code"
+        exit 2
     fi
     if (
         set -e
@@ -768,6 +805,7 @@ REMOTE
     }
 
     log "-- phase 2: back up the live binary, caddy config and unit, and verify the backups --"
+    require_fresh_backups
     unit_state=$(
         host_run <<'REMOTE'
 pct exec "$CT" -- systemctl is-active nodus-ssr 2>/dev/null || true
@@ -790,8 +828,11 @@ REMOTE
     CADDY_INSTALLED=1
 
     log "-- phase 5: swap tree and binary, then reload caddy --"
-    swap
+    # swap stops the unit and moves /srv/nodus and the binary before it returns, so from
+    # here on a failure may have left production half-swapped: deploy_failed has to roll
+    # back instead of reporting that nothing moved.
     SWAPPED=1
+    swap
     reload_caddy
 
     log "-- phase 6: verify what is live, including the precompressed wasm --"
