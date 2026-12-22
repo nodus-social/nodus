@@ -245,6 +245,10 @@ FEED_HANDSHAKE_FEATURES=3
 # staleness check has to compare.
 SERVER_SUBMODULES="nodus-backend recommender sdk server-sdk"
 WEB_SUBMODULES="web sdk"
+# The union of the two lists above, each submodule once: `sdk` is in both images, and a
+# pins label describes the whole build, so listing it twice would stamp `sdk@<sha>` twice
+# and no single recorded sha could match. Add a submodule to both lists and here.
+ALL_SUBMODULES="nodus-backend recommender sdk server-sdk web"
 
 repo_dir() {
     unset CDPATH
@@ -261,7 +265,7 @@ recorded_pin() {
 # `docker build --build-arg`.
 recorded_pins_label() {
     label=
-    for sub in $SERVER_SUBMODULES $WEB_SUBMODULES; do
+    for sub in $ALL_SUBMODULES; do
         pin=$(recorded_pin "$sub")
         label="${label:+$label,}$sub@${pin:-unknown}"
     done

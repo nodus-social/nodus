@@ -70,8 +70,10 @@ for image in "$@"; do
     *)
         stale=
         for sub in $submodules; do
+            # `head -n 1`: a label stamped before the pins list was deduplicated carries
+            # `sdk@<sha>` twice, and two lines never equal the one recorded sha.
             image_pin=$(printf '%s' "$pin_label" | tr ',' '\n' |
-                sed -n "s|^${sub}@||p")
+                sed -n "s|^${sub}@||p" | head -n 1)
             recorded=$(recorded_pin "$sub")
             if [ "$image_pin" != "$recorded" ]; then
                 printf '    MISMATCH: %-12s image %s, checkout %s\n' \
