@@ -11,7 +11,7 @@
 # deploy/release-100.sh installs this file, validates it against
 # /etc/caddy/Caddyfile before reloading, and fails the release if the served wasm
 # answers without content-encoding: zstd.
-# nodus.luxuride.eu — the wasm client, the API it calls, and a debug build.
+# nodus.luxuride.eu — the wasm client and the API it calls.
 #
 # The client is a static bundle: every route answers with index.html and the app decides
 # what to render. Hashed assets are immutable; index.html is not, because a stale one
@@ -25,6 +25,16 @@
 
 nodus.luxuride.eu {
 	encode zstd gzip
+
+	# Baseline security headers on every response. This site block only listens with a
+	# public certificate, so HSTS is safe here; the reverse proxies and file server below
+	# inherit the same headers.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+	}
 
 	# The session is the shell's own state: sign-in, theme, instance choice.
 	handle /api/session {
@@ -86,6 +96,7 @@ nodus.luxuride.eu {
 	# A chat client wants meta tags, a person wants the app: same URL, two answers.
 	# The crawler runs no JavaScript, so it is forwarded to the server-rendered share
 	# page, which describes the post in <meta> tags and caches the unfurl (Redis).
+	# `/s/*` is served by nodus-feed (:3002), not nodus-api (:3001).
 	@crawler {
 		method GET
 		header_regexp User-Agent (?i)(discordbot|twitterbot|facebookexternalhit|slackbot|telegrambot|whatsapp|linkedinbot|mastodon|pleroma|misskey|akkoma)
@@ -93,7 +104,7 @@ nodus.luxuride.eu {
 	}
 	handle @crawler {
 		rewrite * /s/{re.share.host}/{re.share.id}
-		reverse_proxy 10.0.1.18:3001
+		reverse_proxy 10.0.1.18:3002
 	}
 
 	# ---- nodus backend (10.0.1.18:3001) ----
@@ -156,19 +167,21 @@ nodus.luxuride.eu {
 	# Everything else below /api is the Mastodon-compatible API: /api/v1/*, /api/v2/*,
 	# /api/i/*, /api/meta, /api/notes/*, /api/users/*, /api/miauth/*. The recommender's
 	# own paths above are longer, so they are matched first.
+	# `flush_interval -1` keeps SSE admin log streams unbuffered while they are written;
+	# without it the proxy holds chunks until the response closes.
 	handle /api/* {
 		reverse_proxy 10.0.1.18:3001 10.0.1.18:3004 {
 			lb_policy round_robin
 			lb_try_duration 2s
+			flush_interval -1
 		}
 	}
 
-	# Symbols for diagnosing a panic in the field: the same app built without
-	# optimisation, served beside the real one.
-	handle_path /debug/* {
-		root * /srv/nodus-debug
-		try_files {path} /index.html
-		file_server
+	# The unoptimized debug bundle that used to be served from /srv/nodus-debug is not
+	# part of the public origin: answer its path explicitly instead of letting it fall
+	# through to the shell. Diagnose panics through an operator tunnel to the server.
+	handle /debug/* {
+		respond 404
 	}
 
 

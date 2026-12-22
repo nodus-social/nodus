@@ -16,6 +16,15 @@
 :8080 {
 	encode zstd gzip
 
+	# Same baseline security headers as deploy/ct100/nodus.caddy. HSTS is a no-op on
+	# plain HTTP but reaches the client when a TLS terminator passes it through.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+	}
+
 	@wasm path *.wasm
 	@assets path_regexp asset \.(js|mjs|wasm|css|map|json|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2)$
 
