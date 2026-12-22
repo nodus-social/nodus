@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compiles every workspace that consumes the SDK against the pinned submodule contents.
+# Compiles every Rust workspace against the pinned submodule contents.
 #
 #   deploy/check-pins.sh
 #
@@ -9,9 +9,9 @@
 # `deploy/build.sh` builds (`git ls-tree HEAD` + `git archive`, via deploy/pins.sh), so
 # that class fails here in seconds instead of after a ten-minute build.
 #
-# `cargo check --workspace` is the cheapest check that catches it. It covers libraries and
-# binaries, NOT tests or examples: a test-only break needs `cargo check --workspace
-# --all-targets`, which is a slower, separate question this gate does not answer.
+# `cargo check --workspace --all-targets` is the cheapest check that catches both that
+# and a test-only compile break: `--all-targets` compiles tests, examples and benches
+# too, so a broken `#[cfg(test)]` initializer (E0063) fails here rather than in a build.
 #
 # A workspace whose toolchain is missing is skipped with its reason, not failed. The
 # shared target directory and the staged pin context live under ~/.cache/nodus-check-pins
@@ -147,26 +147,30 @@ run_check() {
 }
 
 if ! command -v cargo >/dev/null 2>&1; then
-    for label in sdk recommender nodus-backend web web-client; do
+    for label in sdk server-sdk recommender nodus-backend web web-client; do
         skip "$label" "cargo is not on PATH"
     done
 elif ! command -v rustc >/dev/null 2>&1; then
-    for label in sdk recommender nodus-backend web web-client; do
+    for label in sdk server-sdk recommender nodus-backend web web-client; do
         skip "$label" "rustc is not on PATH"
     done
 else
-    run_check sdk "$SRC/sdk" check --workspace
-    run_check recommender "$SRC/recommender" check --workspace
-    run_check nodus-backend "$SRC/nodus-backend" check --workspace
+    run_check sdk "$SRC/sdk" check --workspace --all-targets
+    run_check server-sdk "$SRC/server-sdk" check --workspace --all-targets \
+        --all-features
+    run_check recommender "$SRC/recommender" check --workspace --all-targets
+    run_check nodus-backend "$SRC/nodus-backend" check --workspace --all-targets
 
     # nodus-web-client depends on wasm-bindgen/web-sys and only compiles for the wasm
     # target; pages and ui compile for both, so the host check covers their shared code.
-    run_check web "$SRC/web" check --workspace --exclude nodus-web-client
+    run_check web "$SRC/web" check --workspace --exclude nodus-web-client \
+        --all-targets
     if command -v rustup >/dev/null 2>&1 &&
         ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
         skip web-client "wasm32-unknown-unknown is not installed (rustup target add wasm32-unknown-unknown)"
     else
-        run_check web-client "$SRC/web" check -p nodus-web-client --target wasm32-unknown-unknown
+        run_check web-client "$SRC/web" check -p nodus-web-client \
+            --target wasm32-unknown-unknown --all-targets
     fi
 fi
 
@@ -181,7 +185,7 @@ if [ "$SKIPPED" -gt 0 ]; then
         printf '   %s\n' "$note"
     done
 fi
-log "note: cargo check covers libraries and binaries, not tests or examples (--all-targets)"
+log "note: every check ran with --all-targets (tests, examples and benches included)"
 log "elapsed: ${elapsed}s"
 
 if [ "$FAILED" -eq 1 ]; then

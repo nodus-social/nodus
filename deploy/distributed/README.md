@@ -122,12 +122,13 @@ The API serves both, and the ingress needs an explicit `/nodeinfo/*` rule to the
 of the shell fallback. The nodus-aio master container's `assets/Caddyfile.template` and
 `integration/Caddyfile` carry it.
 
-The production front door is **not versioned in this repository**: it is
-`/etc/caddy/nodus.caddy` on the ingress box (CT 100), edited in place. On 2026-11-22 it
-gained `handle /nodeinfo/*` to the API, with the previous file kept as
-`/etc/caddy/nodus.caddy.bak-nodeinfo-<stamp>`; `caddy validate` then `systemctl reload
-caddy` applied it. After any Caddy edit, check both URLs — the first must be the discovery
-JSON and the second the NodeInfo document, neither HTML:
+The production front door **is versioned in this repository**: CT 100 runs
+`/etc/caddy/nodus.caddy`, installed from [`deploy/ct100/nodus.caddy`](../ct100/nodus.caddy)
+by `deploy/release-100.sh`, which validates and reloads it with each release. The site block
+carries `handle /nodeinfo/*` to the API ahead of the shell fallback because NodeInfo 2.0
+lives at the domain root (`/.well-known` only covers the discovery document). After any
+Caddy edit, check both URLs — the first must be the discovery JSON and the second the
+NodeInfo document, neither HTML:
 
 ```console
 curl -fsS https://<domain>/.well-known/nodeinfo

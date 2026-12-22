@@ -125,7 +125,7 @@ pulls and a full cargo compile.
 | job | what it does | needs | warm duration |
 | --- | --- | --- | --- |
 | `preflight` | asserts the `server-sdk` gitlink is `b312c42…`; advisory skip-policy source scan; advisory `cargo metadata --locked --offline` | runner image, node 22 download | ~40 s (first run ~3.5 min: image + node download) |
-| `rust-tests` | `citext`/`pg_trgm` in the service database, ffmpeg, `cargo test --workspace`, then `cargo check` of `sdk/`, `web/` (minus the wasm crate) and the wasm crate | `rust:1-bookworm`, `pgvector/pgvector:pg17`, a compile | 10–20 min cold, several minutes warm |
+| `rust-tests` | `citext`/`pg_trgm` in the service database, ffmpeg; `cargo test --workspace` for `nodus-backend`, `sdk` (plus `-p nodus-client-sdk --features native`), `server-sdk` (all features) and `recommender`; clippy `--all-targets` for `sdk`, `server-sdk` and `recommender`; `cargo check` of `web/` (minus the wasm crate) and the wasm crate | `rust:1-bookworm`, `pgvector/pgvector:pg17`, a compile | 10–20 min cold, several minutes warm |
 | `lab` | builds the images from the pinned gitlinks, starts the stack, seeds, runs `integration/e2e`, extracts `web/dist` from the web image, runs `web/e2e`, enforces the skip allowlist | dind, all lab images, Chromium cache | 15–30 min cold, ~5–10 min warm |
 | `gate` | fails unless `rust-tests` and `lab` succeeded | the two jobs' results | seconds |
 
@@ -134,8 +134,11 @@ pulls and a full cargo compile.
 - **The runner image is not GitHub's.** `catthehacker/ubuntu:act-24.04`
   approximates `ubuntu-24.04`; preinstalled tools, versions and apt state can
   differ. A green local run is not evidence that the dispatched run is green.
-- **`actions/*` are fetched at run time**, not pinned by SHA in the workflow;
-  act may resolve a newer release than the runner would, or vice versa.
+- **Actions are pinned; the fetch is still ours.** Every workflow action is
+  pinned to a commit SHA, so act and a dispatched run resolve the same revisions.
+  act still downloads them itself (in act's own cache), and the runner
+  and container images remain tags, not digests; neither is evidence about
+  GitHub's cache or network state.
 - **Caches are not GitHub's.** `actions/cache`, `Swatinem/rust-cache` and
   `actions/setup-node` caches either miss or are per-run. The `rust-tests` job
   skips `rust-cache` entirely under act (`!env.ACT`), so a local run restores

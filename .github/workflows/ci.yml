@@ -1,9 +1,9 @@
-# CI for nodus-social/nodus#42: the workspace tests and the deployed lab.
+# CI for nodus-social/nodus#57: workspace gates and the deployed lab.
 #
-# EXPECTED TO BE RED until the nodus-backend fixes tracked in #42 are
-# committed and the superproject records them; the gitlinks below still carry
-# the broken scan crate. A red job that names its failures beats a green job
-# that hides them.
+# The gates below cover the workspaces that are green at the recorded pins. The
+# backend clippy gate (generic-array deprecation and pedantic lints, tracked in
+# nodus-backend#37) and the web test/clippy gates (stale assertions, tracked in
+# nodus-web#29) are still missing on purpose; add them when those land.
 #
 # Two Playwright suites, two origins, on purpose. integration/e2e drives Caddy
 # through LAB_BASE_URL. web/e2e serves `web/dist` EXTRACTED FROM THE BUILT WEB
@@ -57,7 +57,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 0
@@ -74,7 +74,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -113,12 +113,12 @@ jobs:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/postgres
       NODUS_DATABASE_URL: postgres://postgres:postgres@postgres:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           submodules: recursive
           fetch-depth: 1
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         # act executes JavaScript actions inside the job container, not on the
         # runner host the way GitHub does; rust:1-bookworm ships no node, so
         # this step dies with `exec: "node": executable file not found in
@@ -126,11 +126,18 @@ jobs:
         # it unset, so the dispatched run still restores and saves the cache.
         if: ${{ !env.ACT }}
         with:
-          workspaces: nodus-backend
+          workspaces: |
+            nodus-backend
+            recommender
+            sdk
+            server-sdk
+            web
           cache-on-failure: true
           key: >-
             ${{ hashFiles('nodus-backend/Cargo.lock',
-            'server-sdk/crates/*/Cargo.toml', 'sdk/**/Cargo.toml') }}
+            'recommender/Cargo.lock', 'sdk/Cargo.lock',
+            'server-sdk/Cargo.lock', 'web/Cargo.lock',
+            'server-sdk/**/Cargo.toml', 'sdk/**/Cargo.toml') }}
 
       - name: install psql, ffmpeg, and the deployment's extensions
         # The service container creates an empty database; a real deployment
@@ -158,6 +165,9 @@ jobs:
       - name: cargo test --workspace
         # The container is bookworm, so the deploy-only paths compile; there is
         # nothing to exclude. Keep it that way: a workspace-wide green run.
+        # The clippy --all-targets gate is not added yet: the pinned
+        # generic-array 0.14.9 emits a deprecation warning in webpush.rs and its
+        # test, alongside pre-existing pedantic lints (nodus-backend#37).
         working-directory: nodus-backend
         run: cargo test --workspace
 
@@ -167,7 +177,7 @@ jobs:
       # which ships no node), so setup-node itself cannot start there; the
       # plain shell step below installs the same major inside the container so
       # the exact job can be exercised locally.
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: ${{ !env.ACT }}
         with:
           node-version: '22'
@@ -184,14 +194,34 @@ jobs:
           apt-get install -y nodejs
           node --version && npm --version
 
-      - name: cargo check the web and sdk workspaces
-        # `cargo test --workspace` above only compiles nodus-backend, so a
-        # broken SSR binary (nodus-web-server) or SDK crate reached the lab
-        # job as an image build failure instead of failing here. The web
-        # check is split by target: the browser crate cannot compile for the
-        # host and the server cannot compile for wasm. rust-toolchain.toml
-        # lists wasm32, but the image build installs the target explicitly,
-        # so do the same rather than rely on rustup's handling of the file.
+      - name: cargo test/clippy sdk, server-sdk and recommender
+        # `cargo test --workspace` above only compiles nodus-backend. These
+        # workspaces need their own test and clippy --all-targets gates: clippy
+        # without --all-targets (and cargo check) skips test-only code, which is
+        # how recommender's E0063 test fixture shipped. The sdk's native probe
+        # sits behind a non-default feature, so it gets its own test command,
+        # and server-sdk is exercised with all features.
+        #
+        # Backend clippy (nodus-backend#37) and web test/clippy (nodus-web#29)
+        # are not gated yet: those pinned commits carry known warnings and
+        # failing assertions.
+        run: |
+          (cd sdk && cargo test --workspace)
+          (cd sdk && cargo test -p nodus-client-sdk --features native)
+          (cd sdk && cargo clippy --workspace --all-targets -- -D warnings)
+          (cd server-sdk && cargo test --workspace --all-features)
+          (cd server-sdk && cargo clippy --workspace --all-targets \
+            --all-features -- -D warnings)
+          (cd recommender && cargo test --workspace)
+          (cd recommender && cargo clippy --workspace --all-targets \
+            -- -D warnings)
+
+      - name: cargo check the web workspace
+        # The web check is split by target: the browser crate cannot compile for
+        # the host and the server cannot compile for wasm. rust-toolchain.toml
+        # lists wasm32, but the image build installs the target explicitly, so
+        # do the same rather than rely on rustup's handling of the file. Test
+        # and clippy gates wait on the known stale assertions in nodus-web#29.
         #
         # Node is here because nodus-web-client's build script shells out to
         # `npm ci` to regenerate the Tailwind stylesheet and the vendor
@@ -201,7 +231,6 @@ jobs:
         #
         run: |
           node --version
-          (cd sdk && cargo check --workspace)
           (cd web && cargo check --workspace --exclude nodus-web-client)
           rustup target add wasm32-unknown-unknown
           (cd web && cargo check -p nodus-web-client \
@@ -213,7 +242,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # build.sh materialises the context with `git archive <gitlink>`, so
           # a shallow submodule clone can lack the pinned tree it needs.
@@ -226,7 +255,7 @@ jobs:
             /opt/hostedtoolcache/CodeQL
           df -h /
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -235,7 +264,7 @@ jobs:
             integration/e2e/package-lock.json
 
       - name: cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/ms-playwright
           key: >-
@@ -274,9 +303,9 @@ jobs:
       - name: integration e2e (Caddy origin, inside the pinned browser image)
         # integration/scripts/e2e.sh runs the suite in the pinned Playwright
         # container so the renderer matches the re-taken baselines, and
-        # forwards its arguments to `playwright test`. Only --retries=0 is
-        # assumed here; the script does not exist yet. It needs the docker
-        # daemon the job already uses for the stack (not docker-in-docker).
+        # forwards its arguments to `playwright test`. The workflow only passes
+        # --retries=0. It needs the docker daemon the job already uses for the
+        # stack (not docker-in-docker).
         env:
           NODUS_HTTP_PORT: ${{ env.LAB_HTTP_PORT }}
           LAB_BASE_URL: http://127.0.0.1:${{ env.LAB_HTTP_PORT }}
@@ -323,8 +352,9 @@ jobs:
         # local `lab` red. act exports ACT=true, GitHub leaves it unset, so a
         # dispatched run still uploads the reports while a local run skips the
         # step and reads them from the working tree (ci.sh prints where).
+        # actions/upload-artifact v4
         if: ${{ !env.ACT && always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: lab-reports
           retention-days: 14

@@ -26,20 +26,28 @@ never runs in a client. See
 ## Layout
 
 ```text
-Nodus/
-├── .devcontainer/        Rust 1.99, wasm32 target, trunk, docker CLI, zsh
+nodus/
+├── .devcontainer/        Rust stable, wasm32 target, trunk, Docker CLI
 ├── .gitmodules           sdk, server-sdk, recommender, web, nodus-backend
-├── sdk/                  crates/{shared,client-core,mastodon,misskey,client-sdk,runtime,state,discovery,persist,protocol}
-│   └── docs/             README, 01-scope … 06-crates
-├── server-sdk/           crates/{activitypub-core,activitypub-client,activitypub,federation,extensions/{mastodon,nodus},service,server}
+├── deploy/               AIO and release scripts, production Caddy site
+├── integration/          the tested lab: compose, Caddy, Playwright e2e, CI
+├── sdk/                  crates/{shared,client-core,mastodon,misskey,nodus,client-sdk,runtime,state,discovery,persist}
+│   └── docs/             README, 01-scope … 06-crates, parity-mastodon
+├── server-sdk/           crates/{activitypub-core,activitypub-client,activitypub,federation,extensions/{mastodon,misskey,nodus},service,server}
 ├── recommender/
 │   ├── compose.yml       Postgres 17 + pgvector
-│   ├── crates/           {core,store,ingest,api}
-│   └── docs/             README, 01-vision … 10-roadmap, decisions
+│   ├── crates/           {core,store,calculator,feeds,cache,net}
+│   ├── services/         {calculator,feeds,eval}
+│   └── docs/             README, 01-vision … 13-evaluation, decisions
+├── nodus-backend/
+│   ├── crates/           {core,store,api,feed,media,scan,prune,calc,federation,...}
+│   ├── services/         {api,calc,feed,media,nodus,prune,scan}
+│   └── docs/             00-scope … 19-library, entrypoints
 └── web/
     ├── Trunk.toml
-    ├── crates/web/       Leptos app
-    └── docs/             README, 01-scope … 05-quality
+    ├── crates/           {ui,pages,route,shell,editor,web-client,web-server,web-shared}
+    ├── e2e/              Playwright specs and baselines
+    └── docs/             README, 01-scope … 15-hig-conformance
 ```
 
 ## Getting started
@@ -56,21 +64,26 @@ If you cloned without submodules:
 git submodule update --init --recursive
 ```
 
-Then, per project:
+Then run the integration lab, or use the host-side loop for day-to-day work:
 
 ```bash
-# API + worker (recommender/)
-docker compose up -d
-cargo run --bin nodus-api
+# full stack: build the pinned images, start them, seed and run the browser suites
+integration/scripts/build.sh
+integration/scripts/up.sh
+integration/scripts/seed.sh
 
-# client (web/)
-cd web && trunk serve --port 8080     # proxies /api to the API on :3000
+# host loop: Postgres + Valkey in containers, nodus roles and trunk serve on the host
+integration/scripts/dev.sh infra
+integration/scripts/dev.sh api
+integration/scripts/dev.sh web           # http://localhost:3301, proxies /api to the API
 ```
 
 For a one-host deployment, the Nextcloud-AIO-style installer lives in
 [`nodus-social/nodus-aio`](https://github.com/nodus-social/nodus-aio): its master
 container orchestrates the published backend and web images as sibling containers behind
 one Caddy ingress.
+See [`integration/README.md`](integration/README.md) and
+[`integration/docs/dev-loop.md`](integration/docs/dev-loop.md).
 
 ## Documentation
 
@@ -91,10 +104,11 @@ The contract between the sides is versioned; see
 
 ## Status
 
-Pre-implementation. The workspace builds green (`cargo clippy -- -D warnings`,
-`trunk build --release`) with documentation-only crates and an SDK state machine
-that has no transports yet. Nothing is deployed and nothing talks to a real
-instance.
+Implemented and deployed. The backend, recommendation engine, web client and both
+SDKs serve a real instance behind Caddy; releases are recorded under
+[`deploy/releases/`](deploy/releases/), newest
+[`2026-12-04`](deploy/releases/2026-12-04.md). The integration lab builds the
+pinned commits and runs the Playwright suites against those images.
 
 ## License
 

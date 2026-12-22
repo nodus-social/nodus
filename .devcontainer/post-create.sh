@@ -8,6 +8,10 @@
 # Everything here is idempotent so it can be re-run by hand.
 set -euo pipefail
 
+# Pinned like deploy/build.sh and integration/Dockerfile.web so a fresh container
+# builds the same client with the release images.
+TRUNK_VERSION=${TRUNK_VERSION:-0.21.14}
+
 echo "== toolchain =="
 rustc --version
 cargo --version
@@ -26,7 +30,7 @@ echo "== trunk (prebuilt, no cargo compile) =="
 if ! command -v trunk >/dev/null 2>&1; then
     tmp="$(mktemp -d)"
     curl -fsSL \
-        "https://github.com/trunk-rs/trunk/releases/latest/download/trunk-x86_64-unknown-linux-gnu.tar.gz" \
+        "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
         -o "$tmp/trunk.tar.gz"
     tar -xzf "$tmp/trunk.tar.gz" -C "$tmp"
     sudo install -m 0755 "$tmp/trunk" /usr/local/bin/trunk

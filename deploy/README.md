@@ -106,12 +106,12 @@ single-table restore; use the release dump.
 - `deploy/check-pins.sh` is the composition gate. Every recorded gitlink can match its
   submodule and the set still fail to compile together — an SDK error variant leaves an
   exhaustive `match` downstream non-exhaustive (`E0004`) — so `build.sh` runs the gate
-  before writing `BUILD-INFO` or an artifact; it skips the gate under `--worktree`, where
-  there is no pin set to check. The gate checks `sdk`, `recommender`,
-  `nodus-backend` and `web` with `cargo check --workspace` (plus `nodus-web-client` for
-  `wasm32-unknown-unknown`); tests and examples are outside it. The pinned context and
-  target directory persist under `~/.cache/nodus-check-pins`, never `/tmp`, so a warm run
-  is seconds. **A matching pin is not the same as a composing pin.**
+  before writing `BUILD-INFO` or an artifact. It checks `sdk`, `server-sdk` (with
+  `--all-features`), `recommender`, `nodus-backend` and `web` with
+  `cargo check --workspace --all-targets` (plus `nodus-web-client` for
+  `wasm32-unknown-unknown`), so test-only compile breaks are covered too. The pinned
+  context and target directory persist under `~/.cache/nodus-check-pins`, never `/tmp`,
+  so a warm run is seconds. **A matching pin is not the same as a composing pin.**
 
   The gate reads the pins the superproject records (`git ls-tree HEAD`, via
   `deploy/pins.sh`), never the working tree and never a submodule's checked-out `HEAD`.
