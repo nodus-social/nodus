@@ -14,6 +14,9 @@
 # in the build assumes that: a spread-out deployment takes one binary per unit.
 
 ARG RUST_VERSION=1-bookworm
+# bookworm's nodejs 18 is below Tailwind 4's declared engine floor (>=20), so the bundle
+# stage takes node 22 from its own image rather than apt.
+ARG NODE_VERSION=22-bookworm-slim
 
 FROM rust:${RUST_VERSION} AS server
 WORKDIR /src
@@ -33,17 +36,41 @@ COPY . /src
 WORKDIR /src/web
 RUN cargo build --release --locked --bin nodus-web-server
 
+FROM node:${NODE_VERSION} AS node-dist
+
 FROM rust:${RUST_VERSION} AS bundle
-# bookworm's nodejs is new enough for esbuild and tailwind; trunk is a pinned prebuilt
-# release so the stage does not spend ten minutes compiling it.
-ARG TRUNK_VERSION=0.22.1
-# `binaryen` puts `wasm-opt` on PATH, which is where trunk looks before it downloads its
-# own copy: a build must not fail because that download timed out.
+# Global ARGs are out of scope after FROM, so the pinned versions are re-declared here.
+# Trunk only ships gnu binaries, so the pin must stay at a release built against a glibc
+# bookworm (2.36) still provides: 0.22.1 starts but the loader prints a
+# `weak version 'GLIBC_2.39' not found` warning for it, so 0.21.14 is the newest release
+# that starts clean.
+ARG TRUNK_VERSION=0.21.14
+# The wasm optimizer is pinned too. bookworm's binaryen is 108, whose wasm-opt output
+# breaks wasm-bindgen 0.2.130's externref tables (the bundle then dies with
+# `WebAssembly.Table.set(): Argument 1 is invalid`), so a matching binaryen release is
+# fetched here and trunk is told not to fetch one itself.
+ARG WASM_OPT_VERSION=version_123
+ARG NODE_VERSION=22-bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends nodejs npm curl ca-certificates xz-utils binaryen gzip zstd \
+ && apt-get install -y --no-install-recommends curl ca-certificates xz-utils gzip zstd \
  && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
-      | tar -xz -C /usr/local/bin trunk
+COPY --from=node-dist /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-dist /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -sf ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && node --version \
+ && npm --version
+RUN curl -fsSL --retry 5 --retry-delay 2 --max-time 600 \
+      "https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz" \
+      | tar -xz -C /usr/local/bin trunk \
+ && trunk --version
+RUN curl -fsSL --retry 5 --retry-delay 2 --max-time 600 \
+      "https://github.com/WebAssembly/binaryen/releases/download/${WASM_OPT_VERSION}/binaryen-${WASM_OPT_VERSION}-x86_64-linux.tar.gz" \
+      | tar -xz -C /tmp \
+ && install -m 0755 "/tmp/binaryen-${WASM_OPT_VERSION}/bin/wasm-opt" /usr/local/bin/wasm-opt \
+ && rm -rf "/tmp/binaryen-${WASM_OPT_VERSION}" \
+ && wasm-opt --version
+ENV TRUNK_TOOLS_WASM_OPT_VERSION=${WASM_OPT_VERSION}
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY . /src
@@ -68,9 +95,11 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NODUS_MEDIA_DIR=/var/lib/nodus/media \
     NODUS_MEDIA_VARIANTS_DIR=/var/lib/nodus/media/variants
 
+# ffmpeg/ffprobe are how the API renders image and video variants in-process; without them
+# every upload fails with `media processing failed: No such file or directory (os error 2)`.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      postgresql-15 caddy curl ca-certificates tini procps \
+      postgresql-15 caddy curl ca-certificates ffmpeg tini procps \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=server /src/nodus-backend/target/release/nodus-api /usr/local/bin/nodus-api
