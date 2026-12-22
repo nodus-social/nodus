@@ -1,0 +1,16 @@
+# Lint policy for the workflows.
+#
+# Action pins are 40-character commit SHAs followed by the version comment
+# (`# v4`); neither the reference nor its comment can be wrapped onto another
+# line without changing what the runner reads. 120 columns accommodates the
+# pinned lines the way integration/.yamllint accommodates compose digests,
+# and one space before the comment matches that file. Everything else keeps
+# the default rules; ci.yml already passes them and stays under 80 columns.
+extends: default
+
+rules:
+  line-length:
+    max: 120
+    allow-non-breakable-words: true
+  comments:
+    min-spaces-from-content: 1

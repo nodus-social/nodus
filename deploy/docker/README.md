@@ -16,6 +16,13 @@ docker run -d -p 8080:8080 \
   nodus-aio:0.1.0
 ```
 
+## Published image
+
+The `docker` workflow (`.github/workflows/docker.yml`) builds this file and publishes it to
+`ghcr.io/nodus-social/nodus-aio` on pushes to `main` and `v*` tags; pull requests build the image
+without pushing. The local `docker build` command above still works and stays the way to build a
+modified checkout.
+
 ## What it starts
 
 `entrypoint.sh` initialises the cluster on first boot (password generated once into
