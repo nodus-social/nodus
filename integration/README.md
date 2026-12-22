@@ -541,9 +541,8 @@ follow-direction proofs from running today.
    Postgres instead.
 6. **Port 8080 is not free on this machine**, hence 18080 here. On a clean host
    the default is 8080 and `LAB_BASE_URL` is unnecessary.
-7. **`cargo build --locked` is unavailable** and the `server-sdk` pin is
-   overridden until the superproject gitlink catches up; both are visible in
-   the build output rather than hidden.
+7. **`cargo build --locked` is unavailable**, which is visible in the build
+   output rather than hidden.
 
 ## Troubleshooting
 
