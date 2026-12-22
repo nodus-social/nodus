@@ -46,7 +46,7 @@ Nodus/
 
 ```bash
 git clone --recurse-submodules https://github.com/nodus-social/nodus.git
-cd Nodus
+cd nodus
 code .          # reopen in the devcontainer; Postgres and the Rust toolchain come up with it
 ```
 
