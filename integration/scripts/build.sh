@@ -80,13 +80,8 @@ fi
 SUBMODULES="nodus-backend recommender sdk server-sdk web"
 BUILD_CONTEXT_DIR="$INTEGRATION_DIR/volumes/build-context"
 
-# The recorded gitlink is authoritative except where the pins themselves do not
-# agree yet. nodus-backend 16a5ce2 imports `HttpSigner`, which exists only from
-# server-sdk 8baa97d, while the superproject still records dba7629; the operator
-# is expected to update the gitlink. Until then the lab overrides that one pin,
-# and says so on every build. Drop the override once `git ls-tree HEAD server-sdk`
-# reports 8baa97d.
-SERVER_SDK_PIN=8baa97d61a10971ab8d609410c9bb226aef4a9bb
+# The recorded gitlink is authoritative for every submodule; the lab builds exactly
+# the pins the superproject records, with no per-submodule override.
 
 # The context is the only thing the Dockerfile sees, so it must contain the
 # superproject files the build reads (`deploy/` for the reference Dockerfiles)
@@ -98,11 +93,6 @@ materialise_pinned_context() {
     mkdir -p "$ctx"
     for sub in $SUBMODULES; do
         pin=$(git -C "$root" ls-tree HEAD -- "$sub" | awk '{print $3}')
-        if [ "$sub" = server-sdk ] && [ "$pin" != "$SERVER_SDK_PIN" ]; then
-            printf '  %-14s %s (lab override; the gitlink records %s)\n' \
-                "$sub" "$SERVER_SDK_PIN" "$pin"
-            pin=$SERVER_SDK_PIN
-        fi
         if [ -z "$pin" ]; then
             printf 'no gitlink for %s in %s\n' "$sub" "$root" >&2
             return 1

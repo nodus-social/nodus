@@ -64,14 +64,13 @@ jobs:
 
       - name: server-sdk gitlink matches what nodus-backend imports
         run: |
-          expected=8baa97d61a10971ab8d609410c9bb226aef4a9bb
+          expected=cd0701d5a286b2122b9c063b1ab9a510b36ef7e7
           actual=$(git ls-tree HEAD -- server-sdk | awk '{print $3}')
           if [ "$actual" != "$expected" ]; then
             echo "::error::server-sdk gitlink is ${actual:-missing}."
             echo "nodus-backend needs ${expected}."
-            echo "integration/scripts/build.sh still overrides this pin"
-            echo "with SERVER_SDK_PIN. Commit the pin in the superproject;"
-            echo "tracked in nodus-social/nodus#42."
+            echo "Update the server-sdk pin in the superproject; the lab"
+            echo "builds from the recorded gitlink with no override."
             exit 1
           fi
 
