@@ -235,9 +235,10 @@ REMOTE
             sleep 2
             # Explicit failure check: when do_rollback calls this function as the left
             # side of `||`, bash disables errexit for the whole body.
-            if ! host_run "$twin" <<'REMOTE'; then
+            if ! host_run "$twin" <<'REMOTE'
 pct exec "$CT" -- systemctl is-active "$NAME.service" | grep -qx active
 REMOTE
+            then
                 log "FAIL: $twin is not active after restart"
                 return 1
             fi
