@@ -101,7 +101,7 @@
 	# never register. `no-cache` on purpose: a cached worker keeps an old push handler
 	# alive after an upgrade.
 	handle /sw.js {
-		reverse_proxy 127.0.0.1:8080
+		reverse_proxy unix//var/run/app/shell.sock
 		header Cache-Control "no-cache"
 	}
 
