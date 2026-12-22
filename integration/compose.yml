@@ -162,9 +162,11 @@ services:
       NODUS_BOOTSTRAP_USERNAME: ${NODUS_BOOTSTRAP_USERNAME:-admin}
       NODUS_BOOTSTRAP_PASSWORD: ${NODUS_BOOTSTRAP_PASSWORD:?}
       # The admin topology view reads these once at boot. They are the compose
-      # service names, which resolve inside the `nodus-lab` network.
+      # service names, which resolve inside the `nodus-lab` network. Media and
+      # feed serve HTTP on their NODUS_BIND port, so their telemetry gRPC
+      # listener is 9091; the three gRPC-only workers answer on 3000.
       NODUS_TELEMETRY: >-
-        media=http://nodus-media-worker:3003,feed=http://nodus-feed:3000,scan=http://nodus-scan:3000,prune=http://nodus-prune:3000,calc=http://nodus-calc:3000
+        media=http://nodus-media-worker:9091,feed=http://nodus-feed:9091,scan=http://nodus-scan:3000,prune=http://nodus-prune:3000,calc=http://nodus-calc:3000
       # Lab-only escape hatch, empty in this lab now that both peers answer
       # https on 443 through Caddy. It names the hosts the API may also reach
       # over plain `http`; TLS is skipped for exactly those names. Production
@@ -188,6 +190,8 @@ services:
       # Media URLs are built from this endpoint, so it names the canonical
       # origin, not the host's browser port.
       NODUS_MEDIA_ENDPOINT: https://nodus.test
+      # gRPC telemetry for the topology view; 3003 serves HTTP.
+      NODUS_TELEMETRY_BIND: 0.0.0.0:9091
     healthcheck:
       # The media role serves bytes, not /healthz: a 200 on the built-in avatar
       # proves the router is up without touching the catalogue.
@@ -208,6 +212,11 @@ services:
     environment:
       <<: *nodus-environment
       NODUS_BIND: 0.0.0.0:3000
+      # gRPC telemetry for the topology view; feed's HTTP listener owns 3000.
+      NODUS_TELEMETRY_BIND: 0.0.0.0:9091
+      # feed seals stored sync tokens; without the key /api/v1/sync/* answers
+      # 503 sync_disabled while /api/v1/meta still advertises sync_token.
+      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?}
     healthcheck:
       # The engine has no /healthz; /api/v1/meta is the cheapest route it owns
       # and answers 200 without a session.

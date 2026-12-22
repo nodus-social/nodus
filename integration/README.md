@@ -131,8 +131,8 @@ All containers are named `nodus-lab-*`; nothing publishes 5432.
 | `postgres` | `nodus-lab-postgres` | `pgvector/pgvector:pg17` | 5432 (internal) | `pg_isready` |
 | `valkey` | `nodus-lab-valkey` | `valkey/valkey:8.1-bookworm` | 6379 (internal) | `valkey-cli ping` |
 | `nodus-api` | `nodus-lab-api` | `nodus-lab/server:0.1.0` (role `api`) | 3000 | `/healthz` |
-| `nodus-media-worker` | `nodus-lab-media-worker` | same image, role `media-worker` | 3003 | `GET /media/default-avatar.png` |
-| `nodus-feed` | `nodus-lab-feed` | same image, role `feed` | 3000 | `GET /api/v1/meta` |
+| `nodus-media-worker` | `nodus-lab-media-worker` | same image, role `media-worker` | 3003 HTTP, 9091 gRPC | `GET /media/default-avatar.png` |
+| `nodus-feed` | `nodus-lab-feed` | same image, role `feed` | 3000 HTTP, 9091 gRPC | `GET /api/v1/meta` |
 | `nodus-scan` | `nodus-lab-scan` | same image, role `scan` | 3000 | none: gRPC worker, no HTTP surface |
 | `nodus-prune` | `nodus-lab-prune` | same image, role `prune` | 3000 | none: gRPC worker |
 | `nodus-calc` | `nodus-lab-calc` | same image, role `calc` | 3000 | none: gRPC worker |
@@ -556,8 +556,8 @@ podman restart nodus-lab-feed        # one role at a time, by design
 ```
 
 If `up.sh` times out, the usual causes are the port being taken (change
-`NODUS_HTTP_PORT`), `nodus-calc` missing `TOKEN_ENC_KEY` (the script fills it),
-or a bootstrap race from stale volumes (run `reset.sh`).
+`NODUS_HTTP_PORT`), `nodus-feed` or `nodus-calc` missing `TOKEN_ENC_KEY` (the
+script fills it), or a bootstrap race from stale volumes (run `reset.sh`).
 
 For host-side `cargo test`, run `eval "$(integration/scripts/test-db.sh)"`;
 `docs/dev-loop.md` explains why the lab database cannot be used and the
