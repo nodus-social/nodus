@@ -7,9 +7,11 @@
 #   deploy/test-release-100.sh
 #
 # Covered here: the stamp and the caddy-validate-before-reload ordering do_rollback
-# emits, deploy_failed attempting both restores when the first fails, the four paths
-# require_fresh_backups checks, the quoting push_artifact hands the remote shell, the
-# SITE preflight_binary passes, and the order of SWAPPED and the phase-2 gate in main.
+# emits, do_rollback's handling of a swap that failed before the tree moved,
+# deploy_failed attempting both restores when the first fails, a failed rollback body
+# reaching deploy_failed as ROLLBACK FAILED, the four paths require_fresh_backups
+# checks, the quoting push_artifact hands the remote shell, the SITE preflight_binary
+# passes, and the order of SWAPPED and the phase-2 gate in main.
 #
 # Not covered, because they need the real CT 100: swap() stopping nodus-ssr and moving
 # /srv/nodus and the binary, a failed swap rolling back, caddy validate against the
@@ -41,6 +43,8 @@ n=$(( $(cat "$STUB_DIR/count" 2>/dev/null || echo 0) + 1 ))
 printf '%s\n' "$n" >"$STUB_DIR/count"
 printf '%s\n' "$body" >"$STUB_DIR/$n.script"
 if [ -n "${STUB_FAIL_MATCH:-}" ] && printf '%s\n' "$body" | grep -qF -- "$STUB_FAIL_MATCH"; then
+    # Name the body that failed so a test can tell which remote command it refused.
+    printf '%s\n' "$n" >"$STUB_DIR/failed"
     exit 1
 fi
 case $body in
@@ -94,12 +98,19 @@ reload_line=$(grep -n 'systemctl reload caddy' "$restore" | head -1 | cut -d: -f
 [ -n "$validate_line" ] || fail "do_rollback never runs caddy validate"
 [ -n "$reload_line" ] || fail "do_rollback never reloads caddy"
 [ "$validate_line" -lt "$reload_line" ] || fail "do_rollback reloads caddy before validating it"
+# swap stops the unit before it moves the tree, so a swap that failed ahead of that `mv`
+# leaves no tree backup while the live tree is still the previous release. The rollback
+# must restore the caddy config and unit in that case instead of aborting on the backup.
+grep -qF '[ -d "$bak" ] || { echo "missing tree backup $bak" >&2; exit 1; }' "$restore" &&
+    fail "do_rollback aborts on a missing tree backup, leaving the installed caddy config and unit behind"
+grep -qF 'elif [ -d "$live" ]; then' "$restore" ||
+    fail "do_rollback has no branch for a swap that failed before the tree moved"
 
 # deploy_failed reads SWAPPED, CADDY_INSTALLED, UNIT_INSTALLED and STAMP from the
-# sourced release script, and exits when it is done.
+# sourced release script, and exits when it is done. $3 is SWAPPED.
 run_deploy_failed() (
     # shellcheck disable=SC2034 # read by the sourced deploy_failed, not by this file
-    local SWAPPED=0 CADDY_INSTALLED=1 UNIT_INSTALLED=1 STAMP="$1"
+    local SWAPPED=${3:-0} CADDY_INSTALLED=1 UNIT_INSTALLED=1 STAMP="$1"
     deploy_failed "$2"
 )
 
@@ -129,6 +140,28 @@ run_deploy_failed restore-ok 7 >"$WORK/deploy-failed-ok.log" 2>&1 || rc=$?
 [ "$rc" = 7 ] || fail "deploy_failed exited $rc when both restores succeeded, want 7"
 grep -q 'nothing to roll back' "$WORK/deploy-failed-ok.log" ||
     fail "deploy_failed did not report the live tree untouched when both restores succeeded"
+
+# --- deploy_failed reports a rejected rollback caddy validate as a failure ---------
+# With SWAPPED=1 the rollback body restores nodus-ssr before it validates the restored
+# caddy config, so the wait_active and /healthz probes the stub answers still pass. Bash
+# ignores `set -e` for the command list of an `if` test, so a rollback body that fails
+# there has to fail do_rollback itself or deploy_failed reports ROLLBACK COMPLETE.
+reset_stub
+export STUB_FAIL_MATCH='caddy validate --config "$main"'
+rc=0
+run_deploy_failed rollback-reject-test 7 1 >"$WORK/deploy-failed-rollback.log" 2>&1 || rc=$?
+unset STUB_FAIL_MATCH
+[ "$rc" = 2 ] ||
+    fail "deploy_failed exited $rc when the rollback body failed its caddy validate, want 2"
+grep -q 'ROLLBACK FAILED' "$WORK/deploy-failed-rollback.log" ||
+    fail "deploy_failed did not report ROLLBACK FAILED when the rollback body failed"
+if grep -q 'ROLLBACK COMPLETE' "$WORK/deploy-failed-rollback.log"; then
+    fail "deploy_failed reported ROLLBACK COMPLETE although the rollback body's caddy validate never ran"
+fi
+failed_body=$(cat "$STUB_DIR/failed" 2>/dev/null || true)
+[ -n "$failed_body" ] || fail "the stubbed rollback body never failed; this check proves nothing"
+grep -qF 'caddy validate --config' "$STUB_DIR/$failed_body.script" ||
+    fail "remote body $failed_body failed, not the rollback body carrying the caddy validate"
 
 # --- push_artifact quotes the staging path it hands the remote shell ---------------
 reset_stub
