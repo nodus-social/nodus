@@ -597,7 +597,11 @@ REMOTE
 do_rollback() {
     local stamp=$1 code served
     log "=== rolling back CT $CT to .bak-$stamp ==="
-    host_run STAMP="$stamp" <<'REMOTE'
+    # deploy_failed calls this under `set +e` as the test of an `if`, and bash ignores
+    # errexit for the whole command list of an `if` test, so the remote status has to
+    # end the function here: the wait_active/healthz/served probes below still pass
+    # after a rejected caddy validate or a failed reload, and would report success.
+    host_run STAMP="$stamp" <<'REMOTE' || return 1
 pct exec "$CT" -- bash -c '
   set -euo pipefail
   live=/srv/nodus
@@ -610,15 +614,25 @@ pct exec "$CT" -- bash -c '
   main=/etc/caddy/Caddyfile
   unit=/etc/systemd/system/nodus-ssr.service
   unitbak=$unit.bak-$1
-  [ -d "$bak" ] || { echo "missing tree backup $bak" >&2; exit 1; }
   [ -f "$binbak" ] || { echo "missing binary backup $binbak" >&2; exit 1; }
   [ -f "$caddybak" ] || { echo "missing caddy backup $caddybak" >&2; exit 1; }
   [ -f "$unitbak" ] || { echo "missing unit backup $unitbak" >&2; exit 1; }
   systemctl stop nodus-ssr
-  rm -rf "$failed"
-  [ -d "$live" ] && mv "$live" "$failed"
-  mv "$bak" "$live"
-  install -o root -g root -m 755 "$binbak" "$bin"
+  if [ -d "$bak" ]; then
+    rm -rf "$failed"
+    [ -d "$live" ] && mv "$live" "$failed"
+    mv "$bak" "$live"
+    install -o root -g root -m 755 "$binbak" "$bin"
+    restored="restored $live from $bak and $bin from $binbak"
+  elif [ -d "$live" ]; then
+    # swap stops the unit before it moves the tree, so a swap that failed before that
+    # `mv` leaves no tree backup: the live tree and binary are still the previous
+    # release. The caddy file and unit this release installed still go back below.
+    restored="no tree backup $bak: $live never moved, left $live and $bin in place"
+  else
+    echo "missing tree backup $bak and no live tree at $live" >&2
+    exit 1
+  fi
   install -o root -g root -m 644 "$caddybak" "$caddy"
   install -o root -g root -m 644 "$unitbak" "$unit"
   systemctl daemon-reload
@@ -630,7 +644,7 @@ pct exec "$CT" -- bash -c '
   fi
   echo "   caddy validate --config $main: valid"
   systemctl reload caddy
-  echo "   restored $live from $bak, $bin from $binbak, $caddy from $caddybak, and $unit from $unitbak"
+  echo "   $restored, $caddy from $caddybak, and $unit from $unitbak"
 ' _ "$STAMP"
 REMOTE
     wait_active || {
