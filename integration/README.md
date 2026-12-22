@@ -178,9 +178,10 @@ One origin, one route table (`integration/Caddyfile`), copied from
   `/api/v1/feedback/*`, `/api/v1/me`, `/api/v1/sync/*`, `/s/*`. It also answers
   `/api/v1/meta`, but that path is deliberately **not** in its matcher: the API's
   handshake must win. See `nodus-backend/docs/16-capabilities.md`;
-- the API owns `/healthz`, `/readyz`, the icons, `/media/*` and everything else
-  under `/api`, plus `/oauth`, `/auth`, `/users`, `/inbox`, `/statuses`,
-  `/media` and `/.well-known`;
+- the API owns `/healthz`, `/readyz`, the icons, `/media/share/*` and
+  everything else under `/api`, plus `/oauth`, `/auth`, `/users`, `/inbox`,
+  `/actor`, `/statuses` and `/.well-known`; uploaded bytes under any other
+  `/media/*` path are the media service's;
 - hashed bundles under `/s/` are cached immutably; everything else falling
   through is the SSR shell, `no-store`.
 

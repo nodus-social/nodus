@@ -105,7 +105,9 @@
 	}
 
 	# `flush_interval -1` is what makes an event stream arrive while it happens.
-	@api path /oauth/* /auth/* /users/* /inbox* /statuses/* /.well-known/* /api/*
+	# The instance actor is the key a peer fetches to verify a signature: `/actor` has to
+	# reach the API's JSON rather than the SSR catch-all.
+	@api path /oauth/* /auth/* /users/* /actor /inbox* /statuses/* /.well-known/* /api/*
 	handle @api {
 		reverse_proxy nodus-api:3000 {
 			flush_interval -1

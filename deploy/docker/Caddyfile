@@ -73,6 +73,12 @@
 		reverse_proxy unix//var/run/app/api.sock
 	}
 
+	# A drive share is minted by the API; only the bytes belong to the media service, so the
+	# API must own its path before the `/media/*` catch-all. See nodus-backend docs/09.
+	handle /media/share/* {
+		reverse_proxy unix//var/run/app/api.sock
+	}
+
 	# `flush_interval -1` is what makes an event stream arrive while it happens: the log
 	# drawer stays silent through the admin API until this is off.
 	# Uploaded bytes are their own process: a large file read must not queue JSON behind it.
@@ -89,7 +95,9 @@
 		reverse_proxy unix//var/run/app/api.sock
 	}
 
-	@api path /oauth/* /auth/* /users/* /inbox* /statuses/* /.well-known/* /api/*
+	# The instance actor is the key a peer fetches to verify a signature: `/actor` has to
+	# reach the API's JSON rather than the SSR catch-all.
+	@api path /oauth/* /auth/* /users/* /actor /inbox* /statuses/* /.well-known/* /api/*
 	handle @api {
 		reverse_proxy unix//var/run/app/api.sock {
 			flush_interval -1

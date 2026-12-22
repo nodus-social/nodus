@@ -72,9 +72,11 @@ binary against the shared database instead — see `deploy/distributed/README.md
 - `Caddyfile` routes in the same order the reference Caddy site does: the shell owns `/api/session*`,
   `/oauth/callback` and `/public-api/*`; the engine owns `/api/v1/meta`, `/api/v1/feed/*`,
   `/api/v1/browse`, `/api/v1/events`, `/api/v1/feedback/*`, `/api/v1/me`, `/api/v1/sync/*` and
-  `/s/*`; the API owns `/oauth`, `/auth`, `/users`, `/inbox`, `/statuses`, `/media`,
-  `/.well-known`, the rest of `/api` and the instance's own icon paths; the hashed bundle is
-  served from `/srv/nodus`. The icon locations have to come before the asset rule, which would
+  `/s/*`; the API owns `/oauth`, `/auth`, `/users`, `/inbox`, `/actor`, `/statuses`,
+  `/media/share/*`, `/.well-known`, the rest of `/api` and the instance's own icon paths,
+  while uploaded bytes under any other `/media/*` path belong to the media service; the
+  hashed bundle is served from `/srv/nodus`. The icon locations have to come before the asset
+  rule, which would
   otherwise look for `/icon.svg` inside the bundle.
 - `--include=optional` is not enough for `@tailwindcss/oxide` on bookworm: npm 9 drops the
   platform binary the lockfile names, so the image installs `@tailwindcss/oxide-linux-x64-gnu`
