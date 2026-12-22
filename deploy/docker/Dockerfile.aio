@@ -90,7 +90,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     NODUS_LISTEN=unix:/var/run/app/shell.sock \
     NODUS_ASSET_DIR=/srv/nodus \
     NODUS_SESSIONS=/var/lib/nodus/sessions.json \
-    NODUS_TELEMETRY=feed=unix:/var/run/app/feed-telemetry.sock,scan=unix:/var/run/app/scan.sock,prune=unix:/var/run/app/prune.sock,calc=unix:/var/run/app/calc.sock \
+    NODUS_TELEMETRY=media=unix:/var/run/app/media-telemetry.sock,feed=unix:/var/run/app/feed-telemetry.sock,scan=unix:/var/run/app/scan.sock,prune=unix:/var/run/app/prune.sock,calc=unix:/var/run/app/calc.sock \
     NODUS_DATABASE_URL=postgres://nodus@127.0.0.1/nodus \
     NODUS_MEDIA_DIR=/var/lib/nodus/media \
     NODUS_MEDIA_VARIANTS_DIR=/var/lib/nodus/media/variants
