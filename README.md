@@ -45,7 +45,7 @@ Nodus/
 ## Getting started
 
 ```bash
-git clone --recurse-submodules git@github.com:luxuride/Nodus.git
+git clone --recurse-submodules https://github.com/nodus-social/nodus.git
 cd Nodus
 code .          # reopen in the devcontainer; Postgres and the Rust toolchain come up with it
 ```

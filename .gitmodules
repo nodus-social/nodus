@@ -1,15 +1,20 @@
+# HTTPS, not git@github.com: URLs. actions/checkout@v4 configures only HTTPS
+# credentials (GITHUB_TOKEN), so an SSH submodule URL fails on GitHub-hosted
+# runners, and an anonymous `git clone --recurse-submodules` fails too. Change
+# these back only with an SSH key or a git insteadOf rewrite in the workflow.
+# See nodus-social/nodus#48.
 [submodule "sdk"]
 	path = sdk
-	url = git@github.com:nodus-social/nodus-sdk.git
+	url = https://github.com/nodus-social/nodus-sdk.git
 [submodule "recommender"]
 	path = recommender
-	url = git@github.com:nodus-social/nodus-recommender.git
+	url = https://github.com/nodus-social/nodus-recommender.git
 [submodule "web"]
 	path = web
-	url = git@github.com:nodus-social/nodus-web.git
+	url = https://github.com/nodus-social/nodus-web.git
 [submodule "nodus-backend"]
 	path = nodus-backend
-	url = git@github.com:nodus-social/nodus-backend.git
+	url = https://github.com/nodus-social/nodus-backend.git
 [submodule "server-sdk"]
 	path = server-sdk
-	url = git@github.com:nodus-social/nodus-server-sdk.git
+	url = https://github.com/nodus-social/nodus-server-sdk.git
