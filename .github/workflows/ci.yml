@@ -286,9 +286,13 @@ jobs:
 
       - name: extract the bundle from the built web image
         # The artifact under test is the one baked into the image, not a fresh
-        # `trunk build` on the runner: this is #42's deployed build.
+        # `trunk build` on the runner: this is #42's deployed build. The image
+        # name is the one integration/compose.yml tags (localhost/nodus-lab/
+        # web:0.1.0); a bare nodus-lab/web:0.1.0 resolves to Docker Hub and
+        # docker create fails with pull access denied.
         run: |
-          docker create --name ci-web nodus-lab/web:0.1.0
+          docker rm -f ci-web >/dev/null 2>&1 || true
+          docker create --name ci-web localhost/nodus-lab/web:0.1.0
           rm -rf web/dist
           mkdir -p web/dist
           docker cp ci-web:/srv/nodus/. web/dist
