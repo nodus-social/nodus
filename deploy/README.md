@@ -26,9 +26,11 @@ a non-empty one is only reused when `build.sh` wrote it (it must contain `BUILD-
 
 ```sh
 # 0. prove the pins compose: each workspace that consumes the SDK is `cargo check`ed
-#    against git ls-tree HEAD + git archive. `build.sh` runs this first too; this is the
-#    standalone, seconds-long answer. Re-run it after committing a gitlink bump: it reads
-#    HEAD, so before the bump it proves nothing about the commit you are pinning.
+#    against git ls-tree HEAD + git archive. `build.sh` runs this first too in pins mode
+#    (it skips the gate under `--worktree`, which builds a working tree, not the pins).
+#    This is the standalone, seconds-long answer. Re-run it after committing a gitlink
+#    bump: it reads HEAD, so before the bump it proves nothing about the commit you are
+#    pinning.
 deploy/check-pins.sh
 
 # 0b. required for a release that adds a migration: prove every migration on
@@ -37,7 +39,8 @@ deploy/check-pins.sh
 integration/scripts/check-migrations-pg15.sh
 
 # 1. artifacts, from the submodule commits the superproject records (git ls-tree HEAD)
-#    --worktree builds the working trees instead; either way the commits are printed.
+#    --worktree builds the working trees instead; either way the commits are printed
+#    and the source is staged into a throwaway context under ~/.cache.
 deploy/build.sh all ~/.cache/nodus-artifacts/2026-11-23
 
 OUT=~/.cache/nodus-artifacts/2026-11-23
@@ -98,7 +101,8 @@ single-table restore; use the release dump.
 - `deploy/check-pins.sh` is the composition gate. Every recorded gitlink can match its
   submodule and the set still fail to compile together — an SDK error variant leaves an
   exhaustive `match` downstream non-exhaustive (`E0004`) — so `build.sh` runs the gate
-  before writing `BUILD-INFO` or an artifact. It checks `sdk`, `recommender`,
+  before writing `BUILD-INFO` or an artifact; it skips the gate under `--worktree`, where
+  there is no pin set to check. The gate checks `sdk`, `recommender`,
   `nodus-backend` and `web` with `cargo check --workspace` (plus `nodus-web-client` for
   `wasm32-unknown-unknown`); tests and examples are outside it. The pinned context and
   target directory persist under `~/.cache/nodus-check-pins`, never `/tmp`, so a warm run
@@ -117,9 +121,11 @@ single-table restore; use the release dump.
   Debian 12. `build.sh` also reads each binary's highest `GLIBC_2.x` symbol and refuses a
   build that would need a newer one, so the release scripts' glibc gate is a second fence,
   not the first.
-- The pinned source is `git archive`d per submodule into a throwaway context; the
-  worktree is never written to unless `--worktree` is passed. Build output lands on the
-  host by `docker cp`, owned by the invoking user.
+- The source context is staged under `~/.cache/nodus-release-build/ctx.XXXXXX`, never
+  `/tmp`, which is RAM-backed on this host. Pins mode `git archive`s each submodule at its
+  gitlink plus `deploy/`; `--worktree` copies the working trees (tracked and untracked
+  non-ignored files). Neither mode writes to the checkout. Build output lands on the host
+  by `docker cp`, owned by the invoking user.
 - The builder image (node, pinned trunk and wasm-opt, `wasm32-unknown-unknown`) is cached
   by a hash of its Dockerfile. Cargo reuses the host `CARGO_HOME` registry and a per-target
   cache under `~/.cache/nodus-release-build`, so a second build is minutes.

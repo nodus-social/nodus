@@ -35,6 +35,9 @@ count=0
 # `find` is not ordered, but the output is only a count and the hashed names make the
 # result independent of traversal order.
 while IFS= read -r file; do
+    # An empty `find` still hands this loop one empty line through the heredoc; gzip
+    # would fail on "" before the count check below names the missing assets.
+    [ -n "$file" ] || continue
     gzip -9 -n -k -f "$file"
     zstd -19 -q -f "$file" -o "$file.zst"
     count=$((count + 1))
