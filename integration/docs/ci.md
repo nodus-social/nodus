@@ -124,7 +124,7 @@ pulls and a full cargo compile.
 
 | job | what it does | needs | warm duration |
 | --- | --- | --- | --- |
-| `preflight` | asserts the `server-sdk` gitlink is `cd0701d…`; advisory skip-policy source scan; advisory `cargo metadata --locked --offline` | runner image, node 22 download | ~40 s (first run ~3.5 min: image + node download) |
+| `preflight` | asserts the `server-sdk` gitlink is `9bbfb9b…`; advisory skip-policy source scan; advisory `cargo metadata --locked --offline` | runner image, node 22 download | ~40 s (first run ~3.5 min: image + node download) |
 | `rust-tests` | `citext`/`pg_trgm` in the service database, ffmpeg, `cargo test --workspace`, then `cargo check` of `sdk/`, `web/` (minus the wasm crate) and the wasm crate | `rust:1-bookworm`, `pgvector/pgvector:pg17`, a compile | 10–20 min cold, several minutes warm |
 | `lab` | builds the images from the pinned gitlinks, starts the stack, seeds, runs `integration/e2e`, extracts `web/dist` from the web image, runs `web/e2e`, enforces the skip allowlist | dind, all lab images, Chromium cache | 15–30 min cold, ~5–10 min warm |
 | `gate` | fails unless `rust-tests` and `lab` succeeded | the two jobs' results | seconds |
