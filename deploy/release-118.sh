@@ -189,13 +189,33 @@ REMOTE
 # role list deliberately stays the artifact list, because a twin has no artifact of its
 # own.
 restart_twins() {
-    local twin code=''
+    local twin state code=''
     for twin in nodus-api2 nodus-media2; do
-        # host_run forwards its argument as NAME for the quoted heredoc below.
-        host_run "$twin" <<'REMOTE'
-pct exec "$CT" -- systemctl cat "$NAME.service" >/dev/null 2>&1 || exit 0
+        # host_run forwards its argument as NAME for the quoted heredoc below. A missing
+        # twin unit has to come back as a value the local loop can continue on: an
+        # `exit 0` in the remote shell only ends that shell, and the local health probes
+        # would still run and fail the deploy for a unit this container never had.
+        state=$(
+            host_run "$twin" <<'REMOTE'
+if ! pct exec "$CT" -- systemctl cat "$NAME.service" >/dev/null 2>&1; then
+  echo absent
+  exit 0
+fi
 pct exec "$CT" -- systemctl restart "$NAME.service"
+echo restarted
 REMOTE
+        ) || {
+            log "FAIL: $twin restart command failed"
+            return 1
+        }
+        if [ "$state" = absent ]; then
+            log "   $twin is not installed on CT $CT, skipped"
+            continue
+        fi
+        [ "$state" = restarted ] || {
+            log "FAIL: $twin restart reported '${state:-nothing}'"
+            return 1
+        }
         if [ "$twin" = nodus-api2 ]; then
             for _ in $(seq 1 90); do
                 code=$(
@@ -213,9 +233,14 @@ REMOTE
             log "   nodus-api2 restarted, :3004 healthz 200"
         else
             sleep 2
-            host_run "$twin" <<'REMOTE'
+            # Explicit failure check: when do_rollback calls this function as the left
+            # side of `||`, bash disables errexit for the whole body.
+            if ! host_run "$twin" <<'REMOTE'; then
 pct exec "$CT" -- systemctl is-active "$NAME.service" | grep -qx active
 REMOTE
+                log "FAIL: $twin is not active after restart"
+                return 1
+            fi
             log "   nodus-media2 restarted"
         fi
     done
@@ -408,6 +433,29 @@ REMOTE
         }
     fi
     log "   $unit active (${port:+:$port }${code:+healthz $code})"
+}
+
+# A stamp names one release's backups. Taking a backup over an existing stamp would
+# replace the only copy of an earlier release before a rollback gets the chance to need
+# it, so every binary backup and the database dump are checked before anything is written.
+require_fresh_backups() {
+    host_run <<'REMOTE'
+pct exec "$CT" -- bash -c '
+  set -euo pipefail
+  for bak in /usr/local/bin/nodus-*.bak-"$1"; do
+    if [ -e "$bak" ]; then
+      echo "backup $bak already exists; refusing to overwrite a previous release" >&2
+      exit 1
+    fi
+  done
+' _ "$STAMP"
+dump=$DB_BACKUP_DIR/nodus-$STAMP.dump
+if [ -e "$dump" ]; then
+  echo "database dump $dump already exists; refusing to overwrite a previous release" >&2
+  exit 1
+fi
+echo "   no backup with stamp $STAMP exists yet"
+REMOTE
 }
 
 push_artifact() {
@@ -646,6 +694,10 @@ REMOTE
         log "ROLLBACK FAILED: nodus-api /healthz is ${code:-nothing}"
         return 1
     }
+    restart_twins || {
+        log "ROLLBACK FAILED: twin units did not restart"
+        return 1
+    }
     log "rollback complete: all six units restarted, nodus-api /healthz=200"
 }
 
@@ -689,9 +741,9 @@ pct exec "$CT" -- systemctl is-active "nodus-$NAME.service" 2>/dev/null || true
 REMOTE
             )"
     done
-    log "=== listeners (3001/3002/3003) ==="
+    log "=== listeners (3001-3005) ==="
     host_run <<'REMOTE'
-pct exec "$CT" -- ss -ltn | grep -E ':300[123] ' || true
+pct exec "$CT" -- ss -ltn | grep -E ':300[1-5] ' || true
 REMOTE
 }
 
@@ -739,6 +791,7 @@ main() {
     artifact_manifest_check "$ART" backend || exit 1
     glibc_preflight
     runtime_prerequisites
+    require_fresh_backups || exit 1
     token_key_preflight || exit 1
 
     declare -gA INSTALLED_SHA=()
@@ -761,11 +814,15 @@ main() {
 
     migration_report
     count=$(feature_count)
-    log "features: $count (want $EXPECTED_FEATURES)"
-    [ "$count" = "$EXPECTED_FEATURES" ] || {
-        log "FAIL: /api/v1/meta advertises $count features"
-        return 1
-    }
+    if [ -n "$EXPECTED_FEATURES" ]; then
+        log "features: $count (want $EXPECTED_FEATURES)"
+        [ "$count" = "$EXPECTED_FEATURES" ] || {
+            log "FAIL: /api/v1/meta advertises $count features"
+            return 1
+        }
+    else
+        log "features: $count (no checkout count to compare)"
+    fi
 
     cleanup_staging
     trap - ERR
