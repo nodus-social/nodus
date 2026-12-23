@@ -28,8 +28,10 @@ LOAD_PROJECT=nodus-load
 BASE=http://127.0.0.1:18100
 PG_CONTAINER=nodus-lab-postgres
 VALKEY_CONTAINER=nodus-load-valkey
-K6_IMAGE=grafana/k6:latest
 K6_DIGEST=sha256:3d8e5c7f1d53ec59408c2ffbd9943602a0985ffcbd4a2430ec00f3ffca89796e
+# Digest-pinned, not a mutable tag: the image recorded in *.meta.json has to be
+# the bytes that produced the summary.
+K6_IMAGE="grafana/k6@${K6_DIGEST}"
 SERVER_IMAGE=localhost/nodus-lab/server:0.1.0
 
 for tool in curl jq openssl sha256sum stat python3; do
@@ -342,7 +344,7 @@ run_k6() {
     set -e
     sample_stop
     printf '{"name":"%s","script":"%s","started_ms":%s,"exit":%s,"k6_image":"%s","server_image":"%s"}\n' \
-        "$name" "$script" "$start_ms" "$rc" "$K6_DIGEST" "$SERVER_IMAGE" \
+        "$name" "$script" "$start_ms" "$rc" "$K6_IMAGE" "$SERVER_IMAGE" \
         >"$OUT_DIR/$name.meta.json"
     [ "$rc" -eq 0 ] || printf 'k6 %s exited %s (report continues)\n' "$name" "$rc" >&2
 }

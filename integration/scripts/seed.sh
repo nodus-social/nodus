@@ -207,7 +207,7 @@ post_status() {
 # design: no API re-fans a status, so keep this in step with `fan_out_home` or
 # the seed will hide the next fan-out bug.
 backfill_home() {
-    container_exec nodus-lab-postgres psql -U nodus -d nodus -q -v ON_ERROR_STOP=1 \
+    container_exec -i nodus-lab-postgres psql -U nodus -d nodus -q -v ON_ERROR_STOP=1 \
         -v accounts="$(printf '%s\n' "$@" | paste -sd, -)" <<'SQL'
 WITH seeded AS (
   SELECT id, account_id FROM status

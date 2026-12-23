@@ -69,7 +69,7 @@ for entry in "${accounts[@]}"; do
 			esac
 		done <<<"$(printf '%s' "$page" | jq -r --argjson keep "$keep" "$classify")"
 		while read -r kind kept; do
-			[ "$kind" = keep ] && kept_ids+=("$kept")
+			if [ "$kind" = keep ]; then kept_ids+=("$kept"); fi
 		done <<<"$(printf '%s' "$page" | jq -r --argjson keep "$keep" "$classify")"
 		cursor=$(printf '%s' "$page" | jq -r '.[-1].id')
 	done

@@ -99,7 +99,7 @@ engine volume inspect "$NODE_MODULES_VOLUME" >/dev/null 2>&1 ||
 engine run --rm --user 0:0 \
     -v "$NODE_MODULES_VOLUME:/mnt" \
     --entrypoint sh \
-    "$PLAYWRIGHT_IMAGE" -c "chown $(id -u):$(id -g) /mnt" >/dev/null
+    "$PLAYWRIGHT_IMAGE" -c "chown $CONTAINER_USER /mnt" >/dev/null
 
 # --ipc=host is the Playwright image's documented requirement for chromium's
 # shared memory. HOME and the npm cache point at /tmp so nothing is written

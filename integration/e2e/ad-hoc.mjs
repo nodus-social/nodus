@@ -47,7 +47,7 @@ const wait = Number(arg('wait', 1500));
 const anonymous = argv.includes('--anon');
 
 const httpsPort = process.env.LAB_HTTPS_PORT ?? '18443';
-const hostOrigin = new URL(process.env.LAB_BASE_URL ?? 'http://127.0.0.1:18080');
+const hostOrigin = new URL(process.env.LAB_BASE_URL ?? 'http://127.0.0.1:8080');
 const originHost = hostOrigin.hostname === 'localhost' ? '127.0.0.1' : hostOrigin.hostname;
 const resolverRules = [
   `MAP nodus.test:8080 ${originHost}:${hostOrigin.port || '80'}`,

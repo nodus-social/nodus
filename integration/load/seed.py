@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import random
 import subprocess
 import sys
@@ -29,6 +30,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+# load.sh sources common.sh, which exports the engine matching the host; a direct
+# invocation defaults to docker.
+CONTAINER_ENGINE = os.environ.get("CONTAINER_ENGINE", "docker")
 
 ACCOUNTS = 10_000
 STATUSES = 200_000
@@ -83,7 +87,7 @@ class Database:
     def run(self, sql: str) -> str:
         proc = subprocess.run(
             [
-                "docker",
+                CONTAINER_ENGINE,
                 "exec",
                 "-i",
                 self.container,
@@ -113,7 +117,7 @@ class Database:
         )
         proc = subprocess.run(
             [
-                "docker",
+                CONTAINER_ENGINE,
                 "exec",
                 "-i",
                 self.container,
@@ -141,7 +145,7 @@ class Database:
         with path.open("rb") as handle:
             proc = subprocess.run(
                 [
-                    "docker",
+                    CONTAINER_ENGINE,
                     "exec",
                     "-i",
                     self.container,

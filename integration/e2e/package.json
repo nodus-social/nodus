@@ -7,8 +7,8 @@
   "scripts": {
     "test": "playwright test",
     "test:update": "playwright test --update-snapshots",
-    "test:functional": "playwright test tests/home.spec.mjs tests/profile.spec.mjs tests/statuses.spec.mjs tests/timelines.spec.mjs tests/drive.spec.mjs tests/search.spec.mjs tests/notifications.spec.mjs tests/moderation.spec.mjs tests/session.spec.mjs",
-    "test:visual": "playwright test tests/login-visual.spec.mjs tests/home-visual.spec.mjs tests/composer-visual.spec.mjs tests/status-visual.spec.mjs tests/drive-visual.spec.mjs tests/search-visual.spec.mjs tests/notifications-visual.spec.mjs tests/moderation-visual.spec.mjs"
+    "test:functional": "playwright test tests/account-migration.spec.mjs tests/admin-pages.spec.mjs tests/capabilities-absent.spec.mjs tests/capabilities.spec.mjs tests/drive.spec.mjs tests/federation.spec.mjs tests/home.spec.mjs tests/libraries.spec.mjs tests/list-hydration.spec.mjs tests/moderation.spec.mjs tests/notifications.spec.mjs tests/own-origin.spec.mjs tests/page-hydration.spec.mjs tests/preferences.spec.mjs tests/profile-owner.spec.mjs tests/profile.spec.mjs tests/relays.spec.mjs tests/search.spec.mjs tests/session.spec.mjs tests/ssr-signed-in.spec.mjs tests/staff-eligibility.spec.mjs tests/statuses.spec.mjs tests/timelines.spec.mjs",
+    "test:visual": "playwright test tests/capabilities-visual.spec.mjs tests/composer-visual.spec.mjs tests/drive-visual.spec.mjs tests/federation-visual.spec.mjs tests/home-visual.spec.mjs tests/login-visual.spec.mjs tests/moderation-visual.spec.mjs tests/notifications-visual.spec.mjs tests/preferences-visual.spec.mjs tests/search-visual.spec.mjs tests/status-visual.spec.mjs"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0"
