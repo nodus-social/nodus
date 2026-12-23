@@ -1,8 +1,9 @@
 # Builds the all-in-one image (deploy/docker/Dockerfile.aio) and publishes it
 # to GHCR. Separate from ci.yml, which is dispatched deliberately and runs
-# the workspace tests: this workflow runs on main and v* tags. Pull requests
-# build the image but do not log in or push; pushes to main and v* tags (and
-# dispatched runs on those refs) publish.
+# the workspace tests: this workflow runs on main and v* tags. Only a push to
+# main or a v* tag publishes, which a workflow_dispatch on either ref matches
+# too; pull requests (refs/pull/...) and dispatches on feature branches build
+# the image without logging in or pushing.
 #
 # Image usage and environment variables are documented in deploy/docker/README.md.
 
@@ -21,6 +22,7 @@ permissions:
 
 concurrency:
   group: docker-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   aio:
@@ -39,7 +41,7 @@ jobs:
       - uses: docker/setup-buildx-action@f7ce87c1d6bead3e36075b2ce75da1f6cc28aaca # v3.9.0
 
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -52,6 +54,7 @@ jobs:
           tags: |
             type=ref,event=branch
             type=ref,event=pr
+            type=ref,event=tag
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=sha
@@ -61,8 +64,9 @@ jobs:
         with:
           context: .
           file: deploy/docker/Dockerfile.aio
-          push: ${{ github.event_name != 'pull_request' }}
+          platforms: linux/amd64
+          push: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=aio
+          cache-to: type=gha,mode=max,scope=aio

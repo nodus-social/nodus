@@ -18,10 +18,15 @@ docker run -d -p 8080:8080 \
 
 ## Published image
 
-The `docker` workflow (`.github/workflows/docker.yml`) builds this file and publishes it to
-`ghcr.io/nodus-social/nodus-aio` on pushes to `main` and `v*` tags; pull requests build the image
-without pushing. The local `docker build` command above still works and stays the way to build a
-modified checkout.
+The `docker` workflow (`.github/workflows/docker.yml`) builds this file for `linux/amd64` and
+publishes it to `ghcr.io/nodus-social/nodus-aio` on pushes to `main` and `v*` tags; pull requests
+and dispatches on other branches build the image without pushing. A push to `main` publishes
+`main`, `latest` and `sha-<commit>`; a `v*` tag publishes the tag as written (`v1.2.3`) and, when
+it parses as semver, `1.2.3` and `1.2`, plus `sha-<commit>` — `latest` only ever moves on `main`,
+so a prerelease tag never takes it. A newly created GHCR package is private by default, so either
+an organisation owner has to make it public or users have to `docker login ghcr.io` before pulling
+it. The local `docker build` command above still works and stays the way to build a modified
+checkout.
 
 ## What it starts
 
