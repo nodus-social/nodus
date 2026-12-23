@@ -64,7 +64,7 @@ jobs:
 
       - name: server-sdk gitlink matches what nodus-backend imports
         run: |
-          expected=b312c429d9a627bc8e4eaefd964af357f5eec3e1
+          expected=44e89979b56f19bd617e8a33c5aa0e856a6e7af1
           actual=$(git ls-tree HEAD -- server-sdk | awk '{print $3}')
           if [ "$actual" != "$expected" ]; then
             echo "::error::server-sdk gitlink is ${actual:-missing}."
