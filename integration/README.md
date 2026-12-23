@@ -200,11 +200,11 @@ superproject, and prints what it resolved:
 
 ```text
 resolving pinned commits ...
-  nodus-backend  111fac99544f32fbcba51c3bfdc900d399454628
-  recommender    78639b174360abfaa60415b6efd66f7bd6ba662d
+  nodus-backend  6ce4f0f2a27526d961ad23e8ece967fbb2e73947
+  recommender    848b002f79e4df7324056c1d7e8e638e3b836d6b
   sdk            f0145c3bb41b6a0ef841c366965d7b84822e5e4e
   server-sdk     44e89979b56f19bd617e8a33c5aa0e856a6e7af1
-  web            a03f77bae6d918e450507de88b0c8321cad4ed1e
+  web            7d5cf1f0abe4ba301774f3c54975c10bd6dfa5c6
 ```
 
 That output is part of a green run: a dirty submodule prints a warning and a
