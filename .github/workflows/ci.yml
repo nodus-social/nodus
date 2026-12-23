@@ -134,8 +134,8 @@ jobs:
 
       - name: install psql, ffmpeg, and the deployment's extensions
         # The service container creates an empty database; a real deployment
-        # installs these. deploy/docker/entrypoint.sh and
-        # integration/initdb/00-nodus.sh both run the statements below. They
+        # installs these. integration/initdb/00-nodus.sh and the nodus-aio master
+        # container run the statements below. They
         # matter because each test migrates into its own schema: `CREATE
         # EXTENSION IF NOT EXISTS` in migration 0000 succeeds once, in the
         # first test's schema, then is a no-op for every schema after it. Six

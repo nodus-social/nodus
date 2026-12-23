@@ -5,8 +5,9 @@
 # `file_server { precompressed zstd gzip }` is the only thing that makes the
 # `.zst` / `.gz` siblings in /srv/nodus reach a client; without it Caddy answers
 # the 6.2 MB identity wasm and the bundle's compressed siblings are dead weight.
-# deploy/docker/Caddyfile and integration/Caddyfile carry the same handler for
-# their own ingress: when this block changes, change them with it.
+# The nodus-aio master container's assets/Caddyfile.template and integration/Caddyfile
+# carry the same handler for their own ingress: when this block changes, change them
+# with it.
 #
 # deploy/release-100.sh installs this file, validates it against
 # /etc/caddy/Caddyfile before reloading, and fails the release if the served wasm

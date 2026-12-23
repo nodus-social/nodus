@@ -159,10 +159,9 @@ alone deliberately.
 
 One image per role rather than one all-in-one container: a test can restart a
 single process (`docker restart nodus-lab-feed`) without losing the others. The
-entrypoint logic is the reference one from
-`nodus-backend/deploy/docker/Dockerfile.aio` (tini, one process per container),
-and `initdb/00-nodus.sh` mirrors its Postgres bootstrap: role `nodus`, database
-`nodus`, `citext` and `pg_trgm`.
+container layout follows the `nodus-social/nodus-aio` master container (tini, one
+process per role), and `initdb/00-nodus.sh` mirrors the Postgres bootstrap the AIO
+wizard provisions: role `nodus`, database `nodus`, `citext` and `pg_trgm`.
 
 Every role runs migrations at boot. The bootstrap admin is passed **only** to
 `nodus-api`, because several roles provisioning the same account at once trips
@@ -170,8 +169,8 @@ the unique index on `account.local_username`.
 
 ## Route ownership (Caddy)
 
-One origin, one route table (`integration/Caddyfile`), copied from
-`nodus-backend/deploy/docker/Caddyfile`:
+One origin, one route table (`integration/Caddyfile`), copied from the
+`nodus-social/nodus-aio` `assets/Caddyfile.template`:
 
 - the web shell owns `/api/session*`, `/oauth/callback*`, `/public-api/*`;
 - `nodus-feed` owns `/api/v1/feed/*`, `/api/v1/browse`, `/api/v1/events`,

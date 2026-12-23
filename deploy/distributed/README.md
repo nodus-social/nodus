@@ -1,9 +1,10 @@
 # Running the parts apart
 
-One binary per service. An instance that fits on one machine runs them all in one container
-next to one database; an instance that does not gives each binary its own container or its own
-machine, and they meet at the database and at the addresses they are told about — never at a
-registry, a broker or a discovery service.
+One binary per service. An instance that fits on one machine runs each binary as its own
+container next to one database (the `nodus-social/nodus-aio` master does this behind one
+Caddy ingress); an instance that does not gives each binary its own machine, and they meet
+at the database and at the addresses they are told about — never at a registry, a broker or
+a discovery service.
 
 ```text
 nodus-api     serves HTTP and ActivityPub, and owns uploads and auth pages
@@ -19,8 +20,9 @@ A worker binds no port at all: it answers telemetry and on-demand triggers over 
 of its own, and says so in its log. The only services that speak HTTP are `nodus-api`,
 `nodus-media` and `nodus-feed`; everything else talks gRPC.
 
-Inside one container the services reach each other over Unix sockets, which is both faster and
-the reason the AIO image publishes exactly one port.
+On one host the services reach each other over Unix sockets in a shared volume at
+`/var/run/app`, which is both faster than the network and the reason the AIO ingress
+publishes exactly one host port.
 
 ## What they share
 
@@ -41,7 +43,6 @@ Queues are tables, so a scan raised by one process is claimed by another without
 | `NODUS_NODE_NAME` | the name this process uses in every other process's view (`api`, `scan`, `prune`) |
 | `NODUS_TELEMETRY` | the peers to ask, as `name=address` pairs; `unix:` or `tcp://` |
 | `NODUS_TELEMETRY_FULL` | `true` publishes socket paths and internal addresses in that view |
-| `NODUS_ROLES` | AIO image only: which of the five services its container starts |
 
 An address is a TCP address or a socket path everywhere it appears, and one spelling per
 listener is enough: `unix:/run/nodus/api.sock` and `unix:///run/nodus/api.sock` both mean
@@ -104,9 +105,10 @@ process is unlinked by its replacement, so a restart never fails on "address alr
 
 Only the ingress publishes a port. It proxies the API's paths to `NODUS_BIND` and, behind a
 socket, adds the caller's address (`x-forwarded-for`) because a socket cannot report it.
-The paths that are not the shell's own are the ones the backend answers — the AIO image's
-`deploy/docker/Caddyfile` and the production Caddy site are both examples of that split, and neither
-needs to know whether the API is behind a socket or a port.
+The paths that are not the shell's own are the ones the backend answers — the nodus-aio
+master container's `assets/Caddyfile.template` and the production Caddy site are both
+examples of that split, and neither needs to know whether the API is behind a socket or a
+port.
 
 The shell (`nodus-web-server`) serves the first page and `/api/session`; the bundle it
 paints is served by the ingress from `/srv/nodus`.
@@ -117,8 +119,8 @@ NodeInfo has two URLs: the discovery document at `/.well-known/nodeinfo` and the
 it advertises at `/nodeinfo/2.0`. Only the first lives under `/.well-known`; the second is a
 top-level path, so an ingress whose last rule is the shell answers it with an HTML page.
 The API serves both, and the ingress needs an explicit `/nodeinfo/*` rule to the API ahead
-of the shell fallback. The repo's `deploy/docker/Caddyfile` and `integration/Caddyfile`
-carry it.
+of the shell fallback. The nodus-aio master container's `assets/Caddyfile.template` and
+`integration/Caddyfile` carry it.
 
 The production front door is **not versioned in this repository**: it is
 `/etc/caddy/nodus.caddy` on the ingress box (CT 100), edited in place. On 2026-11-22 it

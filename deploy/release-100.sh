@@ -151,7 +151,7 @@ REMOTE
 }
 
 # Caddy's asset handler serves `<asset>.zst` / `<asset>.gz` when the client offers the
-# encoding (see integration/Caddyfile and deploy/docker/Caddyfile). The builder emits them
+# encoding (see integration/Caddyfile and nodus-aio assets/Caddyfile.template). The builder emits them
 # too, but a bundle can reach this script from a host-side build that did not, and the
 # tarball is the last point before production. The helper refuses to run without `zstd`,
 # so a missing tool is a failed deploy rather than a bundle that silently ships 6.2 MB.

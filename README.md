@@ -67,6 +67,11 @@ cargo run --bin nodus-api
 cd web && trunk serve --port 8080     # proxies /api to the API on :3000
 ```
 
+For a one-host deployment, the Nextcloud-AIO-style installer lives in
+[`nodus-social/nodus-aio`](https://github.com/nodus-social/nodus-aio): its master
+container orchestrates the published backend and web images as sibling containers behind
+one Caddy ingress.
+
 ## Documentation
 
 Documentation comes before code in this project, and it is split the same way the

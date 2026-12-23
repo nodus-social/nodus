@@ -5,6 +5,11 @@ web shell, wasm bundle, systemd unit (`ct100/nodus-ssr.service`) and Caddy site 
 LXC 100. Both consume artifacts that `deploy/build.sh` produces, and both install them
 with a stamp so the previous set can be restored with `--rollback <stamp>`.
 
+The one-host Nextcloud-AIO-style installer lives in
+[`nodus-social/nodus-aio`](https://github.com/nodus-social/nodus-aio): its master container
+orchestrates the published backend and web images as sibling containers behind one Caddy
+ingress, with the shared Unix-socket volume described in `distributed/README.md`.
+
 The unit ships from the repo, not from the container, so its environment is reviewed like
 the code: `NODUS_TRY_HYDRATE=1` turns on the server-painted first page. To switch it off
 without a release, `systemctl edit nodus-ssr` and add `[Service]` plus

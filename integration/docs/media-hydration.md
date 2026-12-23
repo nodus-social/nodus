@@ -66,4 +66,5 @@ Every picture declares its box, so the page never shifts when the bytes land:
 
 Every painted URL is absolute on the instance origin, as the API returns it. Media is never
 proxied through the SSR host: Caddy routes `/media/*` to the media socket
-(`deploy/docker/Caddyfile`), so the shell origin only serves HTML, JS and CSS.
+(the nodus-aio master container's Caddyfile template), so the shell origin only serves
+HTML, JS and CSS.
