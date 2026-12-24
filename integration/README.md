@@ -200,7 +200,7 @@ superproject, and prints what it resolved:
 
 ```text
 resolving pinned commits ...
-  nodus-backend  30c1dc342c6a08650e3b38e3a046fc7b2b76fcba
+  nodus-backend  67665c2d32d58b7d77c46c1dbff123941a31a8a0
   recommender    644323d00839747a460c075ad4dc372cdf6ffb3f
   sdk            cbfa15dd134d03e5a1390b69c08c5cbedfccbbd0
   server-sdk     48513110eeac2ddccb3831e5348780db3360854b
