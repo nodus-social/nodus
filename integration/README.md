@@ -204,7 +204,7 @@ resolving pinned commits ...
   recommender    644323d00839747a460c075ad4dc372cdf6ffb3f
   sdk            cbfa15dd134d03e5a1390b69c08c5cbedfccbbd0
   server-sdk     48513110eeac2ddccb3831e5348780db3360854b
-  web            4372c2e51661da0ae65a3d0348712813f96b029a
+  web            684c58fd8e9977aec2f2fbd388ef0026fbf93ca6
 ```
 
 That output is part of a green run: a dirty submodule prints a warning and a
