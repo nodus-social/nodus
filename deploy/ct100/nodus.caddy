@@ -185,6 +185,13 @@ nodus.luxuride.eu {
 		respond 404
 	}
 
+	# Remote pictures relayed by the image proxy carry their own long-lived cache header;
+	# the catch-all below adds `no-store` for HTML and JSON, which must not leak onto an
+	# image response (two conflicting Cache-Control headers stop the browser caching it).
+	handle /public-api/image {
+		reverse_proxy 127.0.0.1:8080
+	}
+
 
 	# The service worker is a route on the shell, not a file in the bundle: `@assets`
 	# below matches `sw.js` (and would answer 404 from the file server), so push could
@@ -210,6 +217,7 @@ nodus.luxuride.eu {
 		}
 
 		header /*.wasm Content-Type application/wasm
+		header /*.wasm Cache-Control "public, max-age=31536000, immutable"
 		header /*.js Cache-Control "public, max-age=31536000, immutable"
 		header /*.css Cache-Control "public, max-age=31536000, immutable"
 	}
