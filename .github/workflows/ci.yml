@@ -40,6 +40,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  RUSTFLAGS: -D warnings
   # The lab's host ports. Deliberately not the developer defaults (8080 and
   # 18443, or this checkout's 18080): the local harness runs the stack under
   # dind with `--network host`, so it publishes into the same namespace a
@@ -162,6 +163,13 @@ jobs:
           CREATE EXTENSION IF NOT EXISTS pg_trgm;
           SQL
 
+      - name: format and clippy (nodus-backend)
+        working-directory: nodus-backend
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --all -- --check
+          cargo clippy --workspace --lib --bins -- -D warnings
+
       - name: cargo test --workspace
         # The container is bookworm, so the deploy-only paths compile; there is
         # nothing to exclude. Keep it that way: a workspace-wide green run.
@@ -194,7 +202,7 @@ jobs:
           apt-get install -y nodejs
           node --version && npm --version
 
-      - name: cargo test/clippy sdk, server-sdk and recommender
+      - name: cargo fmt/test/clippy sdk, server-sdk and recommender
         # `cargo test --workspace` above only compiles nodus-backend. These
         # workspaces need their own test and clippy --all-targets gates: clippy
         # without --all-targets (and cargo check) skips test-only code, which is
@@ -202,16 +210,17 @@ jobs:
         # sits behind a non-default feature, so it gets its own test command,
         # and server-sdk is exercised with all features.
         #
-        # Backend clippy (nodus-backend#37) and web test/clippy (nodus-web#29)
-        # are not gated yet: those pinned commits carry known warnings and
-        # failing assertions.
+        # Web test gates wait on the known stale assertions in nodus-web#29.
         run: |
+          (cd sdk && cargo fmt --all -- --check)
           (cd sdk && cargo test --workspace)
           (cd sdk && cargo test -p nodus-client-sdk --features native)
           (cd sdk && cargo clippy --workspace --all-targets -- -D warnings)
+          (cd server-sdk && cargo fmt --all -- --check)
           (cd server-sdk && cargo test --workspace --all-features)
           (cd server-sdk && cargo clippy --workspace --all-targets \
             --all-features -- -D warnings)
+          (cd recommender && cargo fmt --all -- --check)
           (cd recommender && cargo test --workspace)
           (cd recommender && cargo clippy --workspace --all-targets \
             -- -D warnings)
@@ -231,8 +240,12 @@ jobs:
         #
         run: |
           node --version
+          (cd web && cargo fmt --all -- --check)
+          (cd web && cargo clippy --workspace --exclude nodus-web-client -- -D warnings)
           (cd web && cargo check --workspace --exclude nodus-web-client)
           rustup target add wasm32-unknown-unknown
+          (cd web && cargo clippy -p nodus-web-client \
+            --target wasm32-unknown-unknown -- -D warnings)
           (cd web && cargo check -p nodus-web-client \
             --target wasm32-unknown-unknown)
 
