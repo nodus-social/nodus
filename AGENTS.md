@@ -7,7 +7,7 @@ This file records the repository boundaries, lint/CI rules, runtime invariants, 
 | Path | Repo | Edition | Role |
 | --- | --- | --- | --- |
 | `.` | `nodus` | — | Superproject, devcontainer, integration lab, deploy scripts, CI. |
-| `sdk/` | `nodus-sdk` | 2024 | Client wire models, Mastodon/Misskey/Nodus adapters, `AppState` & `Command` state machine. Source of truth for client state. |
+| `sdk/` | `nodus-sdk` | 2024 | Nodus-first client SDK: canonical HTTP/WS/SSE transport (`nodus-protocol`), thin Mastodon/Misskey adapters (`default = ["mastodon", "misskey"]`), `AppState` & `Command` state machine (`LinkedChunk`, LRU cache, `SendQueue`, `SyncService`, `WeakSdk`). |
 | `server-sdk/` | `nodus-server-sdk` | 2024 | Server-side ActivityPub core, federation, extensions, service auth. |
 | `recommender/` | `nodus-recommender` | 2024 | Recommendation engine, sync worker, feeds/calculator services, pgvector migrations. |
 | `nodus-backend/` | `nodus-backend` | **2021** | Instance server API, auth/OIDC, storage/migrations, gRPC services, federation & backfill. |
@@ -27,7 +27,7 @@ Key rules:
 - All GitHub Actions and Docker base images in `.github/workflows/*.yml` must use verified latest **version tags** (never 40-char commit hashes or `@sha256:` digests). Use `Swatinem/rust-cache` for incremental Rust build caching.
 - **Never** run `cargo test -p nodus-server-api` without `--lib` (integration tests require a live Postgres database); run targeted `--lib` filters instead.
 - Standard local checks:
-  - `sdk`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
+  - `sdk`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features -- -D warnings && RUSTFLAGS="-D warnings" cargo clippy -p nodus-client-sdk --no-default-features --all-targets -- -D warnings && RUSTFLAGS="-D warnings" cargo clippy -p nodus-protocol --features wasm --target wasm32-unknown-unknown -- -D warnings && cargo test --workspace --all-features`
   - `server-sdk`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features`
   - `nodus-backend`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --lib --bins -- -D warnings`
   - `web`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --exclude nodus-web-client -- -D warnings && RUSTFLAGS="-D warnings" cargo clippy -p nodus-web-client --target wasm32-unknown-unknown -- -D warnings`
@@ -41,6 +41,9 @@ Key rules:
   - Both signed-in and signed-out SSR render local and remote threads (`/@user@host/{id}`) and profiles (`/@user@host`), emitting `#nodus-page` JSON islands (`home`/`local`/`federated`, `thread`, `account`, `public_account`, `notifications`, `conversations`, `lists`, `scheduled`, `directory`, `search`, `favourites`, `bookmarks`).
   - `crates/web-client/src/state/bridge/seed.rs` adopts `#nodus-page` before mount (`adopt_pending()`), populating `PUBLIC_STATUS`, `PUBLIC_ACCOUNT`, `THREAD_CONTEXT`, and the SDK store.
   - `crates/web-client/src/router/prefetch.rs` commits synchronously in 0 ms on cache hits (including Feed `PostItem`s cached via `cache_feed_posts`), and fetches **only** the core entity (2.5 s bounded timeout, stale-click cancellation via `NAV_SEQ`) on cold links before swapping routes.
+  - `web/` consumes `nodus-protocol` directly (zero `nodus-mastodon` references) while keeping full Mastodon & Misskey support; uses `WebPersistence` (`VersionedPersistence<BrowserPersistence>` under `nodus-sdk-cache:v1:`), `WeakSdk` stream sinks, `online`/`offline` send-queue flushing, and SDK-owned page/timeline in-flight dedup.
+  - Paginate by `10` with pure `aria-hidden="true"` `StatusCardSkeletonList` / `AccountRowSkeletonList` placeholders (`data-skeleton="account"`) on cold/backfill SSR, never-unmount filter bars, and real account totals (e.g. `10 of 3338 loaded`).
+  - Keyboard Tab a11y: inset `focus-visible` rings on media/overlays, non-interactive blurred tiles behind `SensitiveOverlay` with `request_animation_frame` focus handoff after uncensoring, and `Escape` + outside `pointerdown` dismissal for reaction/emoji pickers.
   - Do not add passive `"Loading thread…"`, `"Loading replies…"`, `"Loading older posts…"`, or `"Loading followers…"` transition banners/spinners. Keep spinners only for explicit user actions (e.g., sign-in submit, media upload).
 - **Mobile performance**:
   - Memoize (`Memo::new`) reactive reads driven by global `revision()` counters (`StatusCard`, `TimelineScreen`, `bridge`, `provider`, `misskey::reactions`).
@@ -60,6 +63,10 @@ Key rules:
   - Built-in OAuth 2.1 + optional custom OIDC provider and account invitations/approvals (`0086_invites_and_oidc.sql`).
   - Extract real client IPs only through `NODUS_TRUSTED_PROXIES`.
   - Privacy-preserving session IP profile & suspicious-revocation analysis lives in `crates/auth/src/security.rs` (`0088_session_security.sql`).
+- **Profile filtering, sorting & pagination**:
+  - `GET /api/v1/accounts/:id/statuses` supports SQL-backed `only_media`, `exclude_replies`, `exclude_reblogs`, `only_replies`, `sort` (`newest`/`oldest`/`liked`/`boosted`), and `offset:` cursors (`account_statuses_page`).
+  - `GET /api/v1/accounts/:id/{followers,following}` supports SQL-backed `q`, `filter` (`all`/`mutuals`/`follows_you`/`you_follow`/`local`/`remote`), `sort`, and `offset:` cursors (`follow_page_filtered`).
+  - Synchronous first-page remote graph backfill fetches `10` items (`SYNC_MAX_ITEMS = 10`, `MISSKEY_SYNC_LIMIT = 10`) while keeping background catchup polite at `100`/page + `1.2s` delay.
 - **Remote follower/following graph backfill** (`crates/api/src/backfill/graph.rs`, `0089_account_graph_backfill.sql`):
   - Persist `(account_id, kind, next_cursor, completed_at)` in `account_graph_backfill`.
   - Prefer Misskey native `POST /api/users/{followers,following}` (100 full user records per page, `untilId` pagination); fall back to ActivityPub `OrderedCollection`.
@@ -74,7 +81,8 @@ Production lives on `root@hyper.luxuride.eu` (`https://nodus.luxuride.eu`):
 - **CT 118**: `docker-compose -f /etc/nodus/compose.yml` running 10 containers (`api`, `api2`, `media`, `media2`, `feed`, `scan`, `prune`, `calc`, `docs`, `propagator`).
   - Disk `/` is only ~7.8 GB: prune unused images (`docker image prune -f`) before/after pulls.
   - **Never** extract the `nodus-web` Docker image onto CT 118 `/`.
-- **CT 100**: `nodus-ssr.service` serving `/usr/local/bin/nodus-web-server` (`root:root 0755`) and `/srv/nodus/` (`caddy:caddy`).
-  - Always stream `nodus-web-server` and `/srv/nodus` out of CT 118 via `docker cp "$cid:..." -` to `hyper:/tmp/nodus-web-extract`, swap atomically onto CT 100, restart `nodus-ssr.service`, verify `active` + clean `journalctl`, prune `ghcr.io/nodus-social/nodus-web:main` on CT 118, and remove `/tmp/nodus-web-extract` on `hyper`.
+- **CT 100**: `nodus-ssr.service` executes **`/usr/local/bin/nodus-server`** (`root:root 0755`) and serves `/srv/nodus/` (`caddy:caddy`).
+  - Note: `hyper`'s default login shell is `fish`; wrap multi-line SSH commands in `ssh root@hyper.luxuride.eu bash -s <<'EOF'`.
+  - Always stream `/usr/local/bin/nodus-web-server` and `/srv/nodus` out of CT 118 via `docker cp "$cid:..." -` to `hyper:/tmp/nodus-web-extract`, atomically swap the extracted binary into **`/usr/local/bin/nodus-server`** (keeping a timestamped backup) and `/srv/nodus`, restart `nodus-ssr.service`, verify `active` + clean `journalctl`, prune `ghcr.io/nodus-social/nodus-web:main` on CT 118, and remove `/tmp/nodus-web-extract` on `hyper`.
 - **CT 103**: LibreTranslate (`http://10.0.1.20:5000/translate`).
 - **CT 119**: Postgres (`10.0.1.8`; reachable via `psql "$NODUS_DATABASE_URL"` from CT 118 after sourcing `/etc/nodus-backend.env`).

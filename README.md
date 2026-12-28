@@ -9,10 +9,10 @@ project that makes up the system.
 
 | Submodule | Repository | What it is |
 | --- | --- | --- |
-| `sdk/` | `nodus-sdk` | The client SDK: shared model, Mastodon/Misskey adapters, client state machine (`AppState`, `Command`, four ports). Source of truth for client state. |
+| `sdk/` | `nodus-sdk` | Nodus-first client SDK: canonical HTTP/WS/SSE transport (`nodus-protocol`), thin Mastodon/Misskey adapters (`default = ["mastodon", "misskey"]`), and client state machine (`AppState`, `Command`, `LinkedChunk`, `SendQueue`, `SyncService`). |
 | `server-sdk/` | `nodus-server-sdk` | Server-side protocol SDK: ActivityPub core, opt-in reader, federation, implementation extensions and service auth. |
 | `recommender/` | `nodus-recommender` | Recommendation engine, background sync worker, API, database migrations. |
-| `web/` | `nodus-web` | Leptos SSR/CSR web client. Renders SDK state; owns no Mastodon logic. |
+| `web/` | `nodus-web` | Leptos SSR/CSR web client over `nodus-protocol`. Renders SDK state; owns no Mastodon or scoring logic. |
 | `nodus-backend/` | `nodus-backend` | The Nodus server API and storage layer. |
 
 The boundary is deliberate: the recommender computes rankings and never renders; the
