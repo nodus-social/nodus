@@ -41,7 +41,7 @@ nodus/
 │   └── docs/             README, 01-vision … 13-evaluation, decisions
 ├── nodus-backend/
 │   ├── crates/           {core,store,api,feed,media,scan,prune,calc,federation,...}
-│   ├── services/         {api,calc,feed,media,nodus,prune,scan}
+│   ├── services/         {api,calc,docs,feed,media,nodus,propagator,prune,scan}
 │   └── docs/             00-scope … 19-library, entrypoints
 └── web/
     ├── Trunk.toml
@@ -101,6 +101,13 @@ repositories are:
 
 The contract between the sides is versioned; see
 [`sdk/docs/03-contract.md`](sdk/docs/03-contract.md) § Version semantics.
+
+## Contributor & Agent Guide
+
+See [`AGENTS.md`](AGENTS.md) for repository boundaries, Rust edition notes,
+deployment guardrails, and the strict CI policy (`warnings = "deny"`,
+`RUSTFLAGS=-D warnings`, `cargo fmt --all -- --check`, and
+`cargo clippy -- -D warnings` enforced across all repositories).
 
 ## Status
 

@@ -1,0 +1,79 @@
+# AGENTS.md — Nodus Workspace Guide
+
+This file records the repository boundaries, lint/CI rules, runtime invariants, and deployment guardrails for agents and contributors working across the Nodus superproject.
+
+## 1. Repository Map & Boundaries
+
+| Path | Repo | Edition | Role |
+| --- | --- | --- | --- |
+| `.` | `nodus` | — | Superproject, devcontainer, integration lab, deploy scripts, CI. |
+| `sdk/` | `nodus-sdk` | 2024 | Client wire models, Mastodon/Misskey/Nodus adapters, `AppState` & `Command` state machine. Source of truth for client state. |
+| `server-sdk/` | `nodus-server-sdk` | 2024 | Server-side ActivityPub core, federation, extensions, service auth. |
+| `recommender/` | `nodus-recommender` | 2024 | Recommendation engine, sync worker, feeds/calculator services, pgvector migrations. |
+| `nodus-backend/` | `nodus-backend` | **2021** | Instance server API, auth/OIDC, storage/migrations, gRPC services, federation & backfill. |
+| `web/` | `nodus-web` | 2024 | Leptos SSR/CSR frontend (`nodus-web-server` + `nodus-web-client` wasm32). Renders SDK state; owns no scoring logic. |
+| `../nodus-aio/` | `nodus-aio` | 2024 | All-in-one master container orchestrating sibling role containers. |
+
+Key rules:
+- **`nodus-backend` is Rust edition 2021**: do **not** use `let` chains (`if let ... && ...`); use nested `if let`.
+- **Dependency push order**: always push `sdk/` and `server-sdk/` **before** `recommender/`, `nodus-backend/`, and `web/` (downstream CI workflows check out `sdk@main`, `server-sdk@main`, and `nodus-backend@main`).
+- **Root git cleanliness**: in the root `nodus` repo, never commit `.devcontainer/devcontainer.json`, `.devcontainer/devcontainer.json.bak`, or accidental submodule gitlink changes unless explicitly asked.
+
+## 2. Strict Lint, Format, Test & CI Policy
+
+- Every workspace sets `warnings = { level = "deny", priority = -1 }` in `Cargo.toml` and `RUSTFLAGS: -D warnings` in CI.
+- Every CI workflow enforces `cargo fmt --all -- --check` and `cargo clippy -- -D warnings` (plus `--target wasm32-unknown-unknown` clippy for `nodus-web-client`).
+- Keep `#[cfg(test)] mod tests` at the **bottom** of Rust source files (Rust 1.101 `clippy::items_after_test_module`).
+- All GitHub Actions and Docker base images in `.github/workflows/*.yml` must use verified latest **version tags** (never 40-char commit hashes or `@sha256:` digests). Use `Swatinem/rust-cache` for incremental Rust build caching.
+- **Never** run `cargo test -p nodus-server-api` without `--lib` (integration tests require a live Postgres database); run targeted `--lib` filters instead.
+- Standard local checks:
+  - `sdk`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`
+  - `server-sdk`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --all-targets --all-features -- -D warnings && cargo test --workspace --all-features`
+  - `nodus-backend`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --lib --bins -- -D warnings`
+  - `web`: `cargo fmt --all -- --check && RUSTFLAGS="-D warnings" cargo clippy --workspace --exclude nodus-web-client -- -D warnings && RUSTFLAGS="-D warnings" cargo clippy -p nodus-web-client --target wasm32-unknown-unknown -- -D warnings`
+- Known pre-existing unrelated test failures (do not confuse with regressions):
+  - `nodus-route`: `route::screens::settings::tests::appearance_gates_the_layout_editor_on_the_extension_surface`
+  - `nodus-web-server`: `document::tests::a_hydrated_card_carries_the_client_controls`, `pages::painting::the_appearance_page_links_to_the_layout_editor_only_where_nodus_is_served`
+
+## 3. Frontend (`web/`) Invariants
+
+- **Core-first SSR & CSR — zero passive `"Loading…"` transitions**:
+  - Both signed-in and signed-out SSR render local and remote threads (`/@user@host/{id}`) and profiles (`/@user@host`), emitting `#nodus-page` JSON islands (`home`/`local`/`federated`, `thread`, `account`, `public_account`, `notifications`, `conversations`, `lists`, `scheduled`, `directory`, `search`, `favourites`, `bookmarks`).
+  - `crates/web-client/src/state/bridge/seed.rs` adopts `#nodus-page` before mount (`adopt_pending()`), populating `PUBLIC_STATUS`, `PUBLIC_ACCOUNT`, `THREAD_CONTEXT`, and the SDK store.
+  - `crates/web-client/src/router/prefetch.rs` commits synchronously in 0 ms on cache hits (including Feed `PostItem`s cached via `cache_feed_posts`), and fetches **only** the core entity (2.5 s bounded timeout, stale-click cancellation via `NAV_SEQ`) on cold links before swapping routes.
+  - Do not add passive `"Loading thread…"`, `"Loading replies…"`, `"Loading older posts…"`, or `"Loading followers…"` transition banners/spinners. Keep spinners only for explicit user actions (e.g., sign-in submit, media upload).
+- **Mobile performance**:
+  - Memoize (`Memo::new`) reactive reads driven by global `revision()` counters (`StatusCard`, `TimelineScreen`, `bridge`, `provider`, `misskey::reactions`).
+  - Avoid double-mounting newly scrolled-in `StatusCard`s after initial hydration (`HYDRATED` flag in `crates/web-client/src/routes/status/mod.rs`).
+  - Cache 12×12 blurhash placeholders in `nodus-ui::blurhash` and precompute original post HTML once in `StatusBody`.
+  - Keep sticky/fixed mobile top & bottom bars opaque without `backdrop-blur` and keep `[contain:layout_style]` on status cards.
+- **Sensitive content reveal persistence**: `nodus-ui::sensitive` remembers per-status reveal/hide state across card/body/quote remounts on `wasm32` while remaining pure and stateless on SSR.
+- **Media & translation**:
+  - Images render at natural aspect ratios (`aspect-ratio: auto W / H; object-contain`) with `meta.original` / `meta.small` dimension parsing in `sdk`.
+  - Translation uses piece-based HTML tokenization + batched `format: "text"` requests with alternatives (preserving links, mentions, and custom emoji) and prunable Postgres caching (`0087_translations.sql`).
+- **UI guards**: preserve the daisyUI theme and `nodus-ui` a11y, button, and typography guard tests (`cargo test -p nodus-ui`).
+
+## 4. Backend (`nodus-backend/`) Invariants
+
+- **Services & images**: 8 published role images — `api`, `media`, `feed`, `scan`, `prune`, `calc`, `docs` (OpenAPI/API documentation), and `propagator` (internal gRPC push/propagation between services) — plus the `nodus` umbrella binary (`services/nodus`).
+- **Auth, invites, OIDC & session security**:
+  - Built-in OAuth 2.1 + optional custom OIDC provider and account invitations/approvals (`0086_invites_and_oidc.sql`).
+  - Extract real client IPs only through `NODUS_TRUSTED_PROXIES`.
+  - Privacy-preserving session IP profile & suspicious-revocation analysis lives in `crates/auth/src/security.rs` (`0088_session_security.sql`).
+- **Remote follower/following graph backfill** (`crates/api/src/backfill/graph.rs`, `0089_account_graph_backfill.sql`):
+  - Persist `(account_id, kind, next_cursor, completed_at)` in `account_graph_backfill`.
+  - Prefer Misskey native `POST /api/users/{followers,following}` (100 full user records per page, `untilId` pagination); fall back to ActivityPub `OrderedCollection`.
+  - **Never** diff-stop until `completed_at IS NOT NULL`.
+  - Resolve local-domain users via `accounts::by_handle(pool, username, None)` instead of `upsert_remote`.
+  - Emit `x-nodus-backfill: pending` header while a background graph walk is active.
+
+## 5. Production Deployment Guardrails
+
+Production lives on `root@hyper.luxuride.eu` (`https://nodus.luxuride.eu`):
+- **CT 118**: `docker-compose -f /etc/nodus/compose.yml` running 10 containers (`api`, `api2`, `media`, `media2`, `feed`, `scan`, `prune`, `calc`, `docs`, `propagator`).
+  - Disk `/` is only ~7.8 GB: prune unused images (`docker image prune -f`) before/after pulls.
+  - **Never** extract the `nodus-web` Docker image onto CT 118 `/`.
+- **CT 100**: `nodus-ssr.service` serving `/usr/local/bin/nodus-web-server` (`root:root 0755`) and `/srv/nodus/` (`caddy:caddy`).
+  - Always stream `nodus-web-server` and `/srv/nodus` out of CT 118 via `docker cp "$cid:..." -` to `hyper:/tmp/nodus-web-extract`, swap atomically onto CT 100, restart `nodus-ssr.service`, verify `active` + clean `journalctl`, prune `ghcr.io/nodus-social/nodus-web:main` on CT 118, and remove `/tmp/nodus-web-extract` on `hyper`.
+- **CT 103**: LibreTranslate (`http://10.0.1.20:5000/translate`).
+- **CT 119**: Postgres (`10.0.1.8`; reachable via `psql "$NODUS_DATABASE_URL"` from CT 118 after sourcing `/etc/nodus-backend.env`).
