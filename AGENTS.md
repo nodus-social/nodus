@@ -58,7 +58,12 @@ Key rules:
 
 ## 4. Backend (`nodus-backend/`) Invariants
 
-- **Services & images**: 8 published role images — `api`, `media`, `feed`, `scan`, `prune`, `calc`, `docs` (OpenAPI/API documentation), and `propagator` (internal gRPC push/propagation between services) — plus the `nodus` umbrella binary (`services/nodus`).
+- **Services & images**: 10 published role images — `api`, `media`, `feed`, `scan`, `prune`, `calc`, `docs` (OpenAPI/API documentation), `propagator` (internal gRPC push/propagation between services), `sync-provider` (Nodus Sync Protocol v1 provider HTTP/SSE/WS service on `:3010`), and `sync-listener` (Nodus Sync Protocol v1 subscriber worker with gRPC control) — plus the `nodus` umbrella binary (`services/nodus`).
+- **Nodus Sync Protocol v1 (`nodus.sync.v1`)**:
+  - Shared wire DTOs, SHA-256 bucket digests, catch-up coalescer, and `GapTracker` live in `server-sdk/crates/sync-protocol` (re-exported via `nodus-server-sdk` feature `sync`).
+  - Storage & compaction (`0097_nodus_sync_protocol.sql`, `crates/store/src/sync.rs`, `crates/prune/src/run.rs`): `sync_meta`, `sync_entity_version`, `sync_event` (7-day retention via `NODUS_SYNC_EVENT_RETENTION_SECS`, compacting `log_floor_seq`), `sync_lease`, `sync_subscription`, and `sync_remote_version`.
+  - AP ↔ NSP dedup: `suppress_ap_push` skips redundant outbound AP pushes for public `Create`/`Update`/`Delete` scopes covered by an active lease (control & non-public activities always stay on AP); `_nodus_sync_version` tags outbound public AP objects and guards inbound updates against stale overwrites.
+  - Default `full_sync_policy` is `"allowlist"` (`NODUS_SYNC_FULL_POLICY`, `NODUS_SYNC_FULL_ALLOWLIST`). Never expose non-public statuses/data in `sync_event`, `/snapshot`, `/reconcile/*`, or `/fetch`.
 - **Auth, invites, OIDC & session security**:
   - Built-in OAuth 2.1 + optional custom OIDC provider and account invitations/approvals (`0086_invites_and_oidc.sql`).
   - Extract real client IPs only through `NODUS_TRUSTED_PROXIES`.
