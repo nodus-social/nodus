@@ -12,6 +12,7 @@ This file records the repository boundaries, lint/CI rules, runtime invariants, 
 | `recommender/` | `nodus-recommender` | 2024 | Recommendation engine, sync worker, feeds/calculator services, pgvector migrations. |
 | `nodus-backend/` | `nodus-backend` | **2021** | Instance server API, auth/OIDC, storage/migrations, gRPC services, federation & backfill. |
 | `web/` | `nodus-web` | 2024 | Leptos SSR/CSR frontend (`nodus-web-server` + `nodus-web-client` wasm32). Renders SDK state; owns no scoring logic. |
+| `docs/` | `nodus-docs` | Deno 2 | Compilable XML/Preact/Tailwind v4 documentation portal covering Hosting, Protocols (ActivityPub, Misskey hybrid, NSP v1), Backend, and Frontend/APIs/SDK. |
 | `../nodus-aio/` | `nodus-aio` | 2024 | All-in-one master container orchestrating sibling role containers. |
 
 Key rules:
