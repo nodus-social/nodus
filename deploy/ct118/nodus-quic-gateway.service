@@ -1,0 +1,13 @@
+[Unit]
+Description=Nodus QUIC/HTTP3 internal ingress gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/caddy run --config /etc/caddy-quic/Caddyfile --adapter caddyfile
+Restart=always
+RestartSec=2
+LimitNOFILE=1048576
+
+[Install]
+WantedBy=multi-user.target

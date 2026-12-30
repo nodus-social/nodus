@@ -1,0 +1,28 @@
+# Internal QUIC/HTTP3 ingress on CT 118 (10.0.1.18).
+# CT 100 Caddy connects to these HTTPS/3 listeners; each proxies the local
+# container port over loopback. Run with Caddy >= 2.11.
+{
+	admin off
+	auto_https disable_redirects
+	storage file_system /var/lib/caddy-quic
+}
+
+https://10.0.1.18:3443 {
+	tls internal
+	reverse_proxy 127.0.0.1:3001
+}
+
+https://10.0.1.18:3444 {
+	tls internal
+	reverse_proxy 127.0.0.1:3004
+}
+
+https://10.0.1.18:3445 {
+	tls internal
+	reverse_proxy 127.0.0.1:3003
+}
+
+https://10.0.1.18:3446 {
+	tls internal
+	reverse_proxy 127.0.0.1:3005
+}
