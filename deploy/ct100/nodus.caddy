@@ -26,6 +26,69 @@
 nodus.luxuride.eu {
 	encode zstd gzip
 
+	# Access log for federation debugging. Caddy 2.6 logs access per site and cannot
+	# filter by path (`log_name`/`log_skip` arrived later); the filter strips request
+	# headers other than User-Agent and removes query strings so signature, digest,
+	# cookie and OAuth values never reach the log. Signature verification diagnostics
+	# live in the API's structured warn logs.
+	log {
+		output file /var/log/caddy/nodus-access.log {
+			roll_size 20MiB
+			roll_keep 5
+		}
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "\?.*$" ""
+				request>remote_port delete
+				request>proto delete
+				request>host delete
+				request>client_ip delete
+				request>tls delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>Proxy-Authorization delete
+				request>headers>Signature delete
+				request>headers>Digest delete
+				request>headers>Date delete
+				request>headers>Host delete
+				request>headers>Content-Type delete
+				request>headers>Content-Length delete
+				request>headers>Accept delete
+				request>headers>Accept-Encoding delete
+				request>headers>Accept-Language delete
+				request>headers>Connection delete
+				request>headers>Upgrade delete
+				request>headers>Sec-WebSocket-Key delete
+				request>headers>Sec-WebSocket-Version delete
+				request>headers>Sec-WebSocket-Extensions delete
+				request>headers>Sec-Fetch-Site delete
+				request>headers>Sec-Fetch-Mode delete
+				request>headers>Sec-Fetch-Dest delete
+				request>headers>Sec-Ch-Ua delete
+				request>headers>Sec-Ch-Ua-Mobile delete
+				request>headers>Sec-Ch-Ua-Platform delete
+				request>headers>X-Forwarded-For delete
+				request>headers>X-Forwarded-Host delete
+				request>headers>X-Forwarded-Proto delete
+				request>headers>X-Real-Ip delete
+				request>headers>Forwarded delete
+				request>headers>Referer delete
+				request>headers>Origin delete
+				request>headers>Cache-Control delete
+				request>headers>Pragma delete
+				request>headers>Range delete
+				request>headers>If-None-Match delete
+				request>headers>If-Modified-Since delete
+				user_id delete
+				duration delete
+				size delete
+				resp_headers delete
+				resp_headers_delayed delete
+			}
+		}
+	}
+
 	# Baseline security headers on every response. This site block only listens with a
 	# public certificate, so HSTS is safe here; the reverse proxies and file server below
 	# inherit the same headers.
@@ -81,8 +144,13 @@ nodus.luxuride.eu {
 	handle /auth/* {
 		reverse_proxy 10.0.1.18:3001
 	}
+	# Both API replicas share the database and signing keys, so actor documents and
+	# user inboxes survive either replica restarting.
 	handle /users/* {
-		reverse_proxy 10.0.1.18:3001
+		reverse_proxy 10.0.1.18:3001 10.0.1.18:3004 {
+			lb_policy round_robin
+			lb_try_duration 2s
+		}
 	}
 	# An ActivityPub peer fetches the keyId directly: it must reach the backend's JSON,
 	# never the SSR shell, or the signature can never verify.
@@ -90,8 +158,13 @@ nodus.luxuride.eu {
 		reverse_proxy 10.0.1.18:3001
 	}
 
+	# ActivityPub shared inbox: both API replicas share keys and the delivery log table,
+	# so a rolling restart of one must not drop inbound deliveries.
 	handle /inbox {
-		reverse_proxy 10.0.1.18:3001
+		reverse_proxy 10.0.1.18:3001 10.0.1.18:3004 {
+			lb_policy round_robin
+			lb_try_duration 2s
+		}
 	}
 	handle /statuses/* {
 		reverse_proxy 10.0.1.18:3001
