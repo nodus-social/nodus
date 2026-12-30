@@ -25,7 +25,7 @@ artifact_manifest_check() {
         source) source=$value ;;
         created) created=$value ;;
         glibc_ceiling) glibc=$value ;;
-        nodus-backend | recommender | sdk | server-sdk | web) pins="$pins$key=$value " ;;
+        nodus-backend | sdk | server-sdk | web) pins="$pins$key=$value " ;;
         esac
     done <"$manifest"
 
@@ -61,7 +61,7 @@ artifact_manifest_check() {
     # the branch may move on — but the operator should see the difference before deploying.
     repo=${REPO:-$(git rev-parse --show-toplevel 2>/dev/null || true)}
     if [ -n "$repo" ] && [ "$source" = pins ]; then
-        for key in nodus-backend recommender sdk server-sdk web; do
+        for key in nodus-backend sdk server-sdk web; do
             value=$(sed -n "s/^$key=//p" "$manifest" | head -1)
             current=$(git -C "$repo" ls-tree HEAD -- "$key" 2>/dev/null | awk '{print $3}')
             if [ -n "$value" ] && [ -n "$current" ] && [ "$value" != "$current" ]; then

@@ -36,9 +36,8 @@ export async function signIn(page, account) {
   });
   await page.getByRole('button', { name: 'Allow' }).click();
 
-  // The callback exchanges the code and the SPA navigates home. With the
-  // recommendation extension enabled the default landing is /home/feed, so the
-  // helper takes the Home tab. The tab is a client-side navigation on purpose:
+  // The callback exchanges the code and the SPA navigates home. The helper
+  // clicks the Home tab, a client-side navigation on purpose:
   // a full reload re-reads the stored host through the SDK, which assumes https
   // for any host without a scheme (see integration/README.md, limitations).
   await page.waitForURL(/\/home(\/|$)/, { timeout: 30_000 });

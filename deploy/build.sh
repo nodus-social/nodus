@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the artifacts deploy/release-118.sh and deploy/release-100.sh install.
 #
-#   deploy/build.sh backend <out-dir>   six binaries: nodus-{calc,scan,prune,feed,media,api}
+#   deploy/build.sh backend <out-dir>   eight binaries: nodus-{api,media,scan,prune,docs,propagator,sync-provider,sync-listener}
 #   deploy/build.sh web <out-dir>       nodus-web-server and dist/ (hashed bundle + .gz/.zst)
 #   deploy/build.sh all <out-dir>       both
 #   deploy/build.sh all <out-dir> --worktree
@@ -27,8 +27,8 @@ ROOT=$(
     unset CDPATH
     cd -- "$(dirname -- "$0")/.." && pwd
 )
-SUBMODULES="nodus-backend recommender sdk server-sdk web"
-ROLES="calc scan prune feed media api"
+SUBMODULES="nodus-backend sdk server-sdk web"
+ROLES="api media scan prune docs propagator sync-provider sync-listener"
 
 # shellcheck source=pins.sh
 . "$ROOT/deploy/pins.sh"
@@ -68,7 +68,8 @@ usage() {
     cat <<'USAGE'
 usage: deploy/build.sh <backend|web|all> <out-dir> [--worktree]
 
-  backend    six binaries: nodus-calc nodus-scan nodus-prune nodus-feed nodus-media nodus-api
+  backend    eight binaries: nodus-api nodus-media nodus-scan nodus-prune nodus-docs
+             nodus-propagator nodus-sync-provider nodus-sync-listener
   web        nodus-web-server plus dist/ with the hashed bundle and its .gz/.zst siblings
   all        both sets in one directory
 
@@ -169,7 +170,7 @@ OUT=$(
 if [ -n "$(ls -A "$OUT")" ]; then
     if [ -f "$OUT/BUILD-INFO" ]; then
         # A previous run's directory: replace only what this script owns.
-        for name in nodus-api nodus-media nodus-feed nodus-scan nodus-prune nodus-calc nodus-web-server; do
+        for name in nodus-api nodus-media nodus-scan nodus-prune nodus-docs nodus-propagator nodus-sync-provider nodus-sync-listener nodus-web-server; do
             rm -f "$OUT/$name"
         done
         rm -rf "$OUT/dist" "$OUT/SHA256SUMS" "$OUT/BUILD-INFO"
@@ -220,7 +221,7 @@ else
 fi
 
 # Stage under the cache, never /tmp: this host's /tmp is RAM-backed, and the context
-# holds all five submodules plus node_modules. Both modes build a throwaway copy, so
+# holds all four submodules plus node_modules. Both modes build a throwaway copy, so
 # neither writes to the checkout.
 mkdir -p "$CACHE"
 CTX=$(mktemp -d "$CACHE/ctx.XXXXXX")
@@ -361,15 +362,16 @@ $NEED
 for tool in cargo objdump; do need "\$tool"; done
 cd "\$SRC/nodus-backend"
 cargo build --release \\
-  --bin nodus-api --bin nodus-media --bin nodus-feed \\
-  --bin nodus-scan --bin nodus-prune --bin nodus-calc
+  --bin nodus-api --bin nodus-media --bin nodus-scan \\
+  --bin nodus-prune --bin nodus-docs --bin nodus-propagator \\
+  --bin nodus-sync-provider --bin nodus-sync-listener
 install -d /tmp/out
-for role in api media feed scan prune calc; do
+for role in api media scan prune docs propagator sync-provider sync-listener; do
   cp "\$CARGO_TARGET_DIR/release/nodus-\$role" /tmp/out/
 done
 INNER
     )
-    run_step "building the six backend binaries ..." "$SRC/nodus-backend" "$CACHE/target-backend" "$script"
+    run_step "building the eight backend binaries ..." "$SRC/nodus-backend" "$CACHE/target-backend" "$script"
     collect
     for role in $ROLES; do
         [ -f "$OUT/nodus-$role" ] || die "the build produced no nodus-$role"
@@ -456,7 +458,7 @@ CEILINGS=''
 for bin in "$OUT"/nodus-*; do
     [ -f "$bin" ] || continue
     case ${bin##*/} in
-    nodus-api | nodus-media | nodus-feed | nodus-scan | nodus-prune | nodus-calc | nodus-web-server) ;;
+    nodus-api | nodus-media | nodus-scan | nodus-prune | nodus-docs | nodus-propagator | nodus-sync-provider | nodus-sync-listener | nodus-web-server) ;;
     *) continue ;;
     esac
     ceiling=$(artifact_glibc "$bin") || exit 1

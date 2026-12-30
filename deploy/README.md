@@ -1,6 +1,6 @@
 # Deploy
 
-`release-118.sh` installs the six backend binaries on LXC 118; `release-100.sh` installs the
+`release-118.sh` installs the eight active backend role binaries on LXC 118; `release-100.sh` installs the
 web shell, wasm bundle, systemd unit (`ct100/nodus-ssr.service`) and Caddy site block on
 LXC 100. Both consume artifacts that `deploy/build.sh` produces, and both install them
 with a stamp so the previous set can be restored with `--rollback <stamp>`.
@@ -51,7 +51,7 @@ deploy/build.sh all ~/.cache/nodus-artifacts/2026-11-23
 OUT=~/.cache/nodus-artifacts/2026-11-23
 STAMP=2026-11-23
 
-# 2. backend: six binaries to CT 118, health-checked role by role
+# 2. backend: eight role binaries to CT 118, health-checked role by role
 deploy/release-118.sh "$OUT" "$STAMP"
 
 # 3. web: binary + dist to CT 100, Caddy config validated and reloaded
@@ -107,7 +107,7 @@ single-table restore; use the release dump.
   submodule and the set still fail to compile together — an SDK error variant leaves an
   exhaustive `match` downstream non-exhaustive (`E0004`) — so `build.sh` runs the gate
   before writing `BUILD-INFO` or an artifact. It checks `sdk`, `server-sdk` (with
-  `--all-features`), `recommender`, `nodus-backend` and `web` with
+  `--all-features`), `nodus-backend` and `web` with
   `cargo check --workspace --all-targets` (plus `nodus-web-client` for
   `wasm32-unknown-unknown`), so test-only compile breaks are covered too. The pinned
   context and target directory persist under `~/.cache/nodus-check-pins`, never `/tmp`,

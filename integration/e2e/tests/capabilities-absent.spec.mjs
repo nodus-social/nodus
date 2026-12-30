@@ -68,7 +68,7 @@ test('a server that publishes no capability list draws no staff doors and no err
     await expect(page.getByRole('link', { name: 'Moderation', exact: true })).toHaveCount(0);
   }
 
-  // No error anywhere: not the feed's failure card, not a toast, not a banner.
+  // No error anywhere: not a discovery failure card, not a toast, not a banner.
   // A capability the server does not advertise is not a failure the reader
   // caused, so it is never reported as one.
   await expect(page.locator('[role="alert"]')).toHaveCount(0);

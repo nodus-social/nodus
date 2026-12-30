@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Stubbed checks for deploy/build.sh that need no container, no toolchain and no real
 # build: `docker` and `objdump` are replaced by stubs, and the test runs a fixture
-# superproject whose five gitlinks point at tiny local submodule repositories.
+# superproject whose four gitlinks point at tiny local submodule repositories.
 #
 #   deploy/test-build.sh
 #
@@ -94,7 +94,7 @@ cp)
         printf 'server\n' >"$dest/nodus-web-server"
         ;;
     *"nodus-api"*)
-        for role in api media feed scan prune calc; do
+        for role in api media scan prune docs propagator sync-provider sync-listener; do
             printf '%s\n' "$role" >"$dest/nodus-$role"
         done
         ;;
@@ -127,9 +127,9 @@ export CARGO_HOME=$WORK/cargo
 export TMPDIR=$WORK/tmp
 mkdir -p "$TMPDIR"
 
-# --- fixture superproject with five local submodule repositories --------------------
+# --- fixture superproject with four local submodule repositories --------------------
 
-SUBMODULES="nodus-backend recommender sdk server-sdk web"
+SUBMODULES="nodus-backend sdk server-sdk web"
 FIX=$WORK/fixture
 mkdir -p "$FIX/deploy"
 cp "$BUILD" "$BUILD_DIR/pins.sh" "$BUILD_DIR/precompress-bundle.sh" "$FIX/deploy/"

@@ -146,7 +146,6 @@ ensure_env() {
     for key in NODUS_DB_PASSWORD POSTGRES_PASSWORD VALKEY_PASSWORD NODUS_DRIVE_SHARE_SECRET; do
         fill_secret "$key" generate_hex
     done
-    fill_secret TOKEN_ENC_KEY generate_base64
 }
 
 # Replaces an empty or __GENERATE__ value for one key, leaving a real one alone.
@@ -235,20 +234,15 @@ assert_own_project() {
     done
 }
 
-# The feed answers `/api/v1/meta` with exactly its own three names
-# (recommender/crates/feeds/src/routes/meta.rs). The API's answer is the instance's whole
-# vocabulary, so an answer of three names came from the feed, not from the API.
-FEED_HANDSHAKE_FEATURES=3
-
 # One image carries every server role; the other carries the shell and Caddy. Each is
 # built from the submodules below, which is what the pins label records and what a
 # staleness check has to compare.
-SERVER_SUBMODULES="nodus-backend recommender sdk server-sdk"
+SERVER_SUBMODULES="nodus-backend sdk server-sdk"
 WEB_SUBMODULES="web sdk"
 # The union of the two lists above, each submodule once: `sdk` is in both images, and a
 # pins label describes the whole build, so listing it twice would stamp `sdk@<sha>` twice
 # and no single recorded sha could match. Add a submodule to both lists and here.
-ALL_SUBMODULES="nodus-backend recommender sdk server-sdk web"
+ALL_SUBMODULES="nodus-backend sdk server-sdk web"
 
 repo_dir() {
     unset CDPATH
@@ -383,10 +377,9 @@ print_name_diff() {
 #
 # Two comparisons, because two different failures answer the same URL:
 #
-#   1. same origin vs the API's own socket. One path, two processes: the API answers every
-#      capability the instance serves, the feed the three it serves itself. A feed answer
-#      here is not cosmetic: the shell, the SSR host and the e2e suites all gate their UI on
-#      this list, so three names means a server that appears to do nothing.
+#   1. same origin vs the API's own socket. The shell, the SSR host and the e2e suites all
+#      gate their UI on this list; a proxy rewrite that sends /api/v1/meta elsewhere would
+#      give the origin a different list from the API's own socket.
 #   2. the API's answer vs nodus-backend/crates/api/src/meta.rs. A threshold cannot see a
 #      stale image: an API built eight hours ago answers a well-formed list that is simply
 #      not the list this tree publishes, and the run then tests a binary nobody edits. The
@@ -417,15 +410,9 @@ assert_meta_contract() {
         printf 'FAIL: %s answers %s features, the API answers %s\n' \
             "$url" "$origin_count" "$api_count" >&2
         print_name_diff "$origin_names" "$api_names" "origin" "the API" >&2
-        if [ "$origin_count" -le "$FEED_HANDSHAKE_FEATURES" ]; then
-            printf '      That is the feed process answering, not the API. The Caddyfile\n' >&2
-            printf '      route table let the feed claim /api/v1/meta: the @feed matcher must\n' >&2
-            printf '      not list it, so the /api/* rule answers it instead.\n' >&2
-        else
-            printf '      The origin and the API disagree, so something between them is\n' >&2
-            printf '      rewriting the handshake. Compare the Caddyfile route table with the\n' >&2
-            printf '      API it proxies to.\n' >&2
-        fi
+        printf '      The origin and the API disagree, so something between them is\n' >&2
+        printf '      rewriting the handshake. Compare the Caddyfile route table with the\n' >&2
+        printf '      API it proxies to.\n' >&2
         return 1
     fi
 

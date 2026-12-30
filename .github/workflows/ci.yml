@@ -65,7 +65,7 @@ jobs:
 
       - name: server-sdk gitlink matches what nodus-backend imports
         run: |
-          expected=44e89979b56f19bd617e8a33c5aa0e856a6e7af1
+          expected=8ea0d9af7df10692a96027f0e78eb792484092b1
           actual=$(git ls-tree HEAD -- server-sdk | awk '{print $3}')
           if [ "$actual" != "$expected" ]; then
             echo "::error::server-sdk gitlink is ${actual:-missing}."
@@ -129,14 +129,13 @@ jobs:
         with:
           workspaces: |
             nodus-backend
-            recommender
             sdk
             server-sdk
             web
           cache-on-failure: true
           key: >-
             ${{ hashFiles('nodus-backend/Cargo.lock',
-            'recommender/Cargo.lock', 'sdk/Cargo.lock',
+            'sdk/Cargo.lock',
             'server-sdk/Cargo.lock', 'web/Cargo.lock',
             'server-sdk/**/Cargo.toml', 'sdk/**/Cargo.toml') }}
 
@@ -202,13 +201,12 @@ jobs:
           apt-get install -y nodejs
           node --version && npm --version
 
-      - name: cargo fmt/test/clippy sdk, server-sdk and recommender
+      - name: cargo fmt/test/clippy sdk and server-sdk
         # `cargo test --workspace` above only compiles nodus-backend. These
         # workspaces need their own test and clippy --all-targets gates: clippy
-        # without --all-targets (and cargo check) skips test-only code, which is
-        # how recommender's E0063 test fixture shipped. The sdk's native probe
-        # sits behind a non-default feature, so it gets its own test command,
-        # and server-sdk is exercised with all features.
+        # without --all-targets (and cargo check) skips test-only code. The
+        # sdk's native probe sits behind a non-default feature, so it gets its
+        # own test command, and server-sdk is exercised with all features.
         #
         # Web test gates wait on the known stale assertions in nodus-web#29.
         run: |
@@ -220,10 +218,6 @@ jobs:
           (cd server-sdk && cargo test --workspace --all-features)
           (cd server-sdk && cargo clippy --workspace --all-targets \
             --all-features -- -D warnings)
-          (cd recommender && cargo fmt --all -- --check)
-          (cd recommender && cargo test --workspace)
-          (cd recommender && cargo clippy --workspace --all-targets \
-            -- -D warnings)
 
       - name: cargo check the web workspace
         # The web check is split by target: the browser crate cannot compile for

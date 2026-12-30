@@ -7,18 +7,21 @@ at the database and at the addresses they are told about — never at a registry
 a discovery service.
 
 ```text
-nodus-api     serves HTTP and ActivityPub, and owns uploads and auth pages
-nodus-media   serves uploaded bytes and their variants
-nodus-feed    serves recommendations, browsing, sync and unfurling
-nodus-scan    claims scans, calls the scanner services, raises what they find
-nodus-prune   deletes expired media, sessions and codes
-nodus-calc    the recommendation engine's heavy half: crawling, recomputing, retention
+nodus-api           serves HTTP and ActivityPub, and owns uploads and auth pages
+nodus-media         serves uploaded bytes and their variants
+nodus-scan          claims scans, calls the scanner services, raises what they find
+nodus-prune         deletes expired media, sessions and codes
+nodus-docs          aggregates pushed OpenAPI specs and serves Swagger UI
+nodus-propagator    micro-batches update events and fans out SSE + gRPC streams
+nodus-sync-provider serves Nodus Sync Protocol v1 HTTP/SSE/WS streams
+nodus-sync-listener subscribes to peer NSP v1 streams and applies changes locally
 ```
 
 Shared code lives in `nodus-backend/crates/*`; the binaries live in `nodus-backend/services/*`.
-A worker binds no port at all: it answers telemetry and on-demand triggers over a gRPC socket
-of its own, and says so in its log. The only services that speak HTTP are `nodus-api`,
-`nodus-media` and `nodus-feed`; everything else talks gRPC.
+A worker binds no HTTP port: it answers telemetry and on-demand triggers over a gRPC socket
+of its own, and says so in its log. The services that speak HTTP are `nodus-api`,
+`nodus-media`, `nodus-docs`, `nodus-propagator` and `nodus-sync-provider`; the rest talk
+gRPC.
 
 On one host the services reach each other over Unix sockets in a shared volume at
 `/var/run/app`, which is both faster than the network and the reason the AIO ingress
@@ -28,9 +31,7 @@ publishes exactly one host port.
 
 The database, and nothing else. Every role connects with `NODUS_DATABASE_URL` and every
 role applies the migrations it finds, so a fresh volume can be brought up by any of them;
-the winner is decided by the database's own advisory lock, not by start order. The
-recommendation engine keeps its tables in a schema of its own (`feeds`), so the engine's
-`account`/`status`/`instance` never collide with the core ones.
+the winner is decided by the database's own advisory lock, not by start order.
 
 Queues are tables, so a scan raised by one process is claimed by another without a broker.
 
@@ -40,8 +41,8 @@ Queues are tables, so a scan raised by one process is claimed by another without
 | --- | --- |
 | `NODUS_BIND` | where this service listens: `0.0.0.0:3001`, `127.0.0.1:3001` or `unix:/var/run/app/api.sock` |
 | `NODUS_TELEMETRY_SOCKET` / `NODUS_TELEMETRY_BIND` | where this process answers about itself (gRPC); set one, not both |
-| `NODUS_NODE_NAME` | the name this process uses in every other process's view (`api`, `scan`, `prune`) |
-| `NODUS_TELEMETRY` | the peers to ask, as `name=address` pairs; `unix:` or `tcp://` |
+| `NODUS_NODE_NAME` | the name this process uses in every other process's view (`api`, `media`, `scan`, `prune`, `docs`, `propagator`, `sync-provider`, `sync-listener`) |
+| `NODUS_TELEMETRY` | the peers to ask, as `name=address` pairs; `unix:`, `http://` or `tcp://`; duplicates keep the first entry and nodes are sorted by name |
 | `NODUS_TELEMETRY_FULL` | `true` publishes socket paths and internal addresses in that view |
 
 An address is a TCP address or a socket path everywhere it appears, and one spelling per
@@ -72,23 +73,37 @@ nodus-api
 On one host the sockets are enough and nothing is published:
 
 ```console
-nodus-api    &   # /var/run/app/api.sock, telemetry beside it
-nodus-media  &   # /var/run/app/media.sock
-nodus-feed   &   # /var/run/app/feed.sock
-nodus-scan   &   # /var/run/app/scan.sock
-nodus-prune  &   # /var/run/app/prune.sock
-nodus-calc   &   # /var/run/app/calc.sock
+nodus-api           &   # /var/run/app/api.sock, telemetry beside it
+nodus-media         &   # /var/run/app/media.sock
+nodus-scan          &   # /var/run/app/scan.sock
+nodus-prune         &   # /var/run/app/prune.sock
+nodus-docs          &   # HTTP :3006, gRPC :3007, telemetry on its socket
+nodus-propagator    &   # HTTP :3008, gRPC :3009, telemetry on its socket
+nodus-sync-provider &   # /var/run/app/sync-provider.sock
+nodus-sync-listener &   # /var/run/app/sync-listener.sock
+```
+
+Every process sets `NODUS_TELEMETRY_SOCKET` (or `NODUS_TELEMETRY_BIND`) to its own
+telemetry address, including `docs` and `propagator`. The API is given the full active
+role list; it adds itself when it has a telemetry listener, deduplicates duplicated names
+by keeping the first entry, and answers the nodes sorted by name:
+
+```console
+NODUS_TELEMETRY=api=unix:/var/run/app/api-telemetry.sock,api2=unix:/var/run/app/api2-telemetry.sock,media=unix:/var/run/app/media-telemetry.sock,media2=unix:/var/run/app/media2-telemetry.sock,scan=unix:/var/run/app/scan.sock,prune=unix:/var/run/app/prune.sock,docs=unix:/var/run/app/docs.sock,propagator=unix:/var/run/app/propagator.sock
 ```
 
 `GET /api/v1/admin/topology` then answers with each service's own numbers, and a worker that
 stops answering is reported dead with the reason and the time it was last heard from:
 
 ```console
-api    unix  healthy  2ms
-feed   unix  healthy  2ms
-scan   unix  healthy  3ms
-prune  unix  healthy  3ms
-calc   unix  healthy  2ms
+api           unix  healthy  2ms
+media         unix  healthy  2ms
+sync-provider unix  healthy  3ms
+scan          unix  healthy  3ms
+prune         unix  healthy  2ms
+docs          unix  healthy  2ms
+propagator    unix  healthy  2ms
+sync-listener unix  healthy  3ms
 ```
 
 `POST /api/v1/admin/topology/{name}/trigger` asks one of them to do its pass now instead of

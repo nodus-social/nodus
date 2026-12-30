@@ -6,8 +6,8 @@
 #   # fill the three secrets, then:
 #   docker compose -f integration/compose.yml up -d
 #
-# The build context is the superproject root: nodus-backend, web, sdk,
-# server-sdk and recommender are one Cargo graph. The root .dockerignore keeps
+# The build context is the superproject root: nodus-backend, web, sdk and
+# server-sdk are one Cargo graph. The root .dockerignore keeps
 # targets and node_modules out of it. Peer instances (Mastodon, Misskey) live
 # in compose.peers.yml and join the same fixed network, `nodus-lab`, where this
 # origin answers as https://nodus.test (443, for the peers) and as http on 8080
@@ -155,18 +155,19 @@ services:
     environment:
       <<: *nodus-environment
       NODUS_BIND: 0.0.0.0:3000
-      NODUS_NODE_NAME: api-1
+      NODUS_NODE_NAME: api
       # Only the API bootstraps the admin; a second role doing it at the same
       # moment trips account_local_username_idx on a fresh volume.
       NODUS_BOOTSTRAP_EMAIL: ${NODUS_BOOTSTRAP_EMAIL:-admin@nodus.test}
       NODUS_BOOTSTRAP_USERNAME: ${NODUS_BOOTSTRAP_USERNAME:-admin}
       NODUS_BOOTSTRAP_PASSWORD: ${NODUS_BOOTSTRAP_PASSWORD:?}
       # The admin topology view reads these once at boot. They are the compose
-      # service names, which resolve inside the `nodus-lab` network. Media and
-      # feed serve HTTP on their NODUS_BIND port, so their telemetry gRPC
-      # listener is 9091; the three gRPC-only workers answer on 3000.
+      # service names, which resolve inside the `nodus-lab` network. API serves
+      # HTTP on 3000 and telemetry on 9090; media serves HTTP on 3003 and
+      # telemetry on 9091; the gRPC-only workers answer on 3000.
+      NODUS_TELEMETRY_BIND: 0.0.0.0:9090
       NODUS_TELEMETRY: >-
-        media=http://nodus-media-worker:9091,feed=http://nodus-feed:9091,scan=http://nodus-scan:3000,prune=http://nodus-prune:3000,calc=http://nodus-calc:3000
+        api=http://nodus-api:9090,media=http://nodus-media-worker:9091,scan=http://nodus-scan:3000,prune=http://nodus-prune:3000
       # Lab-only escape hatch, empty in this lab now that both peers answer
       # https on 443 through Caddy. It names the hosts the API may also reach
       # over plain `http`; TLS is skipped for exactly those names. Production
@@ -205,32 +206,7 @@ services:
       retries: 20
       start_period: 10s
 
-  nodus-feed:
-    <<: *nodus-service
-    container_name: nodus-lab-feed
-    command: ["nodus-feed"]
-    environment:
-      <<: *nodus-environment
-      NODUS_BIND: 0.0.0.0:3000
-      # gRPC telemetry for the topology view; feed's HTTP listener owns 3000.
-      NODUS_TELEMETRY_BIND: 0.0.0.0:9091
-      # feed seals stored sync tokens; without the key /api/v1/sync/* answers
-      # 503 sync_disabled while /api/v1/meta still advertises sync_token.
-      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?}
-    healthcheck:
-      # The engine has no /healthz; /api/v1/meta is the cheapest route it owns
-      # and answers 200 without a session.
-      test:
-        - CMD-SHELL
-        - >-
-          curl -fsS -o /dev/null
-          http://127.0.0.1:3000/api/v1/meta
-      interval: 5s
-      timeout: 3s
-      retries: 20
-      start_period: 10s
-
-  # scan, prune and calc are workers: their only listener is the gRPC control
+  # scan and prune are workers: their only listener is the gRPC control
   # port, which no shell utility in the slim image can probe. They carry no
   # healthcheck on purpose; a crashed worker exits and `restart` brings it back,
   # and nothing on the request path waits for them.
@@ -250,15 +226,6 @@ services:
       <<: *nodus-environment
       NODUS_TELEMETRY_BIND: 0.0.0.0:3000
 
-  nodus-calc:
-    <<: *nodus-service
-    container_name: nodus-lab-calc
-    command: ["nodus-calc"]
-    environment:
-      <<: *nodus-environment
-      NODUS_TELEMETRY_BIND: 0.0.0.0:3000
-      # calc opens the tokens the feed engine sealed; no key, no start.
-      TOKEN_ENC_KEY: ${TOKEN_ENC_KEY:?}
   nodus-web:
     image: localhost/nodus-lab/web:0.1.0
     security_opt:
@@ -382,8 +349,6 @@ services:
       nodus-web:
         condition: service_healthy
       nodus-media-worker:
-        condition: service_healthy
-      nodus-feed:
         condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/healthz"]

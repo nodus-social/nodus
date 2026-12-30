@@ -1,8 +1,7 @@
 # Nodus
 
-A recommendation engine for Mastodon — people to follow, derived from what
-similar people already follow, like and reply to — plus a web client that shows
-them in a **Feed** tab next to the timelines.
+A federated, Mastodon-compatible social server written in Rust, with its own web
+client, client SDK, and server-side ActivityPub/Sync Protocol tooling.
 
 This repository is the **superproject**: it holds the dev environment and pins every
 project that makes up the system.
@@ -11,14 +10,14 @@ project that makes up the system.
 | --- | --- | --- |
 | `sdk/` | `nodus-sdk` | Nodus-first client SDK: canonical HTTP/WS/SSE transport (`nodus-protocol`), thin Mastodon/Misskey adapters (`default = ["mastodon", "misskey"]`), and client state machine (`AppState`, `Command`, `LinkedChunk`, `SendQueue`, `SyncService`). |
 | `server-sdk/` | `nodus-server-sdk` | Server-side protocol SDK: ActivityPub core, opt-in reader, federation, implementation extensions and service auth. |
-| `recommender/` | `nodus-recommender` | Recommendation engine, background sync worker, API, database migrations. |
 | `web/` | `nodus-web` | Leptos SSR/CSR web client over `nodus-protocol`. Renders SDK state; owns no Mastodon or scoring logic. |
-| `nodus-backend/` | `nodus-backend` | The Nodus server API and storage layer. |
+| `nodus-backend/` | `nodus-backend` | The Nodus server API, storage layer, and role services (including Nodus Sync Protocol v1). |
 
-The boundary is deliberate: the recommender computes rankings and never renders; the
-web client renders and never scores; the client SDK sits between them and is the only
-place that knows what client state looks like; the server SDK owns protocol work that
-never runs in a client. See
+The legacy `recommender/` workspace (`nodus-feed` / `nodus-calc`) is retired and no
+longer part of the superproject. The boundary is deliberate: the web client renders,
+the client SDK sits between it and the instance and is the only place that knows what
+client state looks like, and the server SDK owns protocol work that never runs in a
+client. See
 [`sdk/docs/`](sdk/docs/README.md) (start with
 [02-architecture.md](sdk/docs/02-architecture.md)) and
 [`web/docs/02-architecture.md`](web/docs/02-architecture.md).
@@ -28,20 +27,15 @@ never runs in a client. See
 ```text
 nodus/
 ├── .devcontainer/        Rust stable, wasm32 target, trunk, Docker CLI
-├── .gitmodules           sdk, server-sdk, recommender, web, nodus-backend
+├── .gitmodules           sdk, server-sdk, web, nodus-backend
 ├── deploy/               AIO and release scripts, production Caddy site
 ├── integration/          the tested lab: compose, Caddy, Playwright e2e, CI
 ├── sdk/                  crates/{shared,client-core,mastodon,misskey,nodus,client-sdk,runtime,state,discovery,persist}
 │   └── docs/             README, 01-scope … 06-crates, parity-mastodon
-├── server-sdk/           crates/{activitypub-core,activitypub-client,activitypub,federation,extensions/{mastodon,misskey,nodus},service,server}
-├── recommender/
-│   ├── compose.yml       Postgres 17 + pgvector
-│   ├── crates/           {core,store,calculator,feeds,cache,net}
-│   ├── services/         {calculator,feeds,eval}
-│   └── docs/             README, 01-vision … 13-evaluation, decisions
+├── server-sdk/           crates/{activitypub-core,activitypub-client,activitypub,federation,extensions/{mastodon,misskey,nodus},service,server,sync-protocol}
 ├── nodus-backend/
-│   ├── crates/           {core,store,api,feed,media,scan,prune,calc,federation,...}
-│   ├── services/         {api,calc,docs,feed,media,nodus,propagator,prune,scan}
+│   ├── crates/           {core,store,api,media,scan,prune,federation,...}
+│   ├── services/         {api,docs,media,nodus,propagator,prune,scan,sync-listener,sync-provider}
 │   └── docs/             00-scope … 19-library, entrypoints
 └── web/
     ├── Trunk.toml
@@ -90,9 +84,9 @@ See [`integration/README.md`](integration/README.md) and
 Documentation comes before code in this project, and it is split the same way the
 repositories are:
 
-- **Backend / system design** — [`recommender/docs/`](recommender/docs/README.md): vision,
-  architecture, data model, ingestion, similarity, ranking, API, privacy,
-  operations, roadmap, decisions.
+- **Backend / system design** — [`nodus-backend/docs/`](nodus-backend/docs/00-scope.md):
+  scope, architecture, storage, federation, deployment, capabilities, and the
+  role entrypoints.
 - **Client** — [`web/docs/`](web/docs/README.md): scope and parity targets,
   architecture, data layer, UI, quality budgets.
 - **SDK** — [`sdk/docs/`](sdk/docs/README.md): scope, architecture and the client
@@ -111,10 +105,10 @@ deployment guardrails, and the strict CI policy (`warnings = "deny"`,
 
 ## Status
 
-Implemented and deployed. The backend, recommendation engine, web client and both
-SDKs serve a real instance behind Caddy; releases are recorded under
+Implemented and deployed. The backend, web client and both SDKs serve a real
+instance behind Caddy; releases are recorded under
 [`deploy/releases/`](deploy/releases/), newest
-[`2026-12-04`](deploy/releases/2026-12-04.md). The integration lab builds the
+[`2026-12-29`](deploy/releases/2026-12-29.md). The integration lab builds the
 pinned commits and runs the Playwright suites against those images.
 
 ## License
@@ -128,6 +122,5 @@ matches Mastodon itself, which keeps licensing of derived clients unambiguous.
 Nodus is not affiliated with, endorsed by, or sponsored by Mastodon GmbH.
 "Mastodon" is a trademark of Mastodon GmbH and is used here only to describe
 compatibility — the mark never appears in the project, repository, crate or
-binary names, and no Mastodon artwork is used. The rules we follow, and the
-checklist for anything new, are in
-[`recommender/docs/11-trademark.md`](recommender/docs/11-trademark.md).
+binary names, and no Mastodon artwork is used. The disclaimer also appears in
+[`sdk/README.md`](sdk/README.md#trademark).

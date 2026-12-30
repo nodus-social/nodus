@@ -6,9 +6,6 @@
 [submodule "sdk"]
 	path = sdk
 	url = https://github.com/nodus-social/nodus-sdk.git
-[submodule "recommender"]
-	path = recommender
-	url = https://github.com/nodus-social/nodus-recommender.git
 [submodule "web"]
 	path = web
 	url = https://github.com/nodus-social/nodus-web.git

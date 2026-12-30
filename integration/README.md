@@ -16,7 +16,7 @@ integration/
   compose.yml            the single-origin stack (project name `nodus-lab`)
   compose.dev.yml        publishes Postgres/Valkey on loopback for the host loop
   compose.peers.yml      federation peers, added by the peers task
-  Dockerfile.server      the six nodus binaries
+  Dockerfile.server      the eight nodus role binaries
   Dockerfile.web         the trunk bundle + the SSR host (+ Caddy binary)
   Caddyfile              route ownership for the whole origin
   initdb/00-nodus.sh     the `nodus` role, database and extensions
@@ -130,12 +130,10 @@ All containers are named `nodus-lab-*`; nothing publishes 5432.
 | --- | --- | --- | --- | --- |
 | `postgres` | `nodus-lab-postgres` | `pgvector/pgvector:pg17` | 5432 (internal) | `pg_isready` |
 | `valkey` | `nodus-lab-valkey` | `valkey/valkey:8.1-bookworm` | 6379 (internal) | `valkey-cli ping` |
-| `nodus-api` | `nodus-lab-api` | `nodus-lab/server:0.1.0` (role `api`) | 3000 | `/healthz` |
+| `nodus-api` | `nodus-lab-api` | `nodus-lab/server:0.1.0` (role `api`) | 3000 HTTP, 9090 gRPC | `/healthz` |
 | `nodus-media-worker` | `nodus-lab-media-worker` | same image, role `media-worker` | 3003 HTTP, 9091 gRPC | `GET /media/default-avatar.png` |
-| `nodus-feed` | `nodus-lab-feed` | same image, role `feed` | 3000 HTTP, 9091 gRPC | `GET /api/v1/meta` |
 | `nodus-scan` | `nodus-lab-scan` | same image, role `scan` | 3000 | none: gRPC worker, no HTTP surface |
 | `nodus-prune` | `nodus-lab-prune` | same image, role `prune` | 3000 | none: gRPC worker |
-| `nodus-calc` | `nodus-lab-calc` | same image, role `calc` | 3000 | none: gRPC worker |
 | `nodus-web` | `nodus-lab-web` | `nodus-lab/web:0.1.0` | 3000 | `/healthz` |
 | `caddy` | `nodus-lab-caddy` | `nodus-lab/web:0.1.0` | **8080 → host**, 443 in-network | `/healthz` through the proxy |
 
@@ -158,7 +156,7 @@ labelled for this checkout's compose project, so the strays above are left
 alone deliberately.
 
 One image per role rather than one all-in-one container: a test can restart a
-single process (`docker restart nodus-lab-feed`) without losing the others. The
+single process (`docker restart nodus-lab-api`) without losing the others. The
 container layout follows the `nodus-social/nodus-aio` master container (tini, one
 process per role), and `initdb/00-nodus.sh` mirrors the Postgres bootstrap the AIO
 wizard provisions: role `nodus`, database `nodus`, `citext` and `pg_trgm`.
@@ -173,14 +171,11 @@ One origin, one route table (`integration/Caddyfile`), copied from the
 `nodus-social/nodus-aio` `assets/Caddyfile.template`:
 
 - the web shell owns `/api/session*`, `/oauth/callback*`, `/public-api/*`;
-- `nodus-feed` owns `/api/v1/feed/*`, `/api/v1/browse`, `/api/v1/events`,
-  `/api/v1/feedback/*`, `/api/v1/me`, `/api/v1/sync/*`, `/s/*`. It also answers
-  `/api/v1/meta`, but that path is deliberately **not** in its matcher: the API's
-  handshake must win. See `nodus-backend/docs/16-capabilities.md`;
 - the API owns `/healthz`, `/readyz`, the icons, `/media/share/*` and
-  everything else under `/api`, plus `/oauth`, `/auth`, `/users`, `/inbox`,
-  `/actor`, `/statuses` and `/.well-known`; uploaded bytes under any other
-  `/media/*` path are the media service's;
+  everything under `/api` (including `/api/v1/meta` and `/api/v1/sync/ws`),
+  plus `/oauth`, `/auth`, `/users`, `/inbox`, `/actor`, `/statuses` and
+  `/.well-known`; uploaded bytes under any other `/media/*` path are the media
+  service's. The retired feed matchers are gone; see `nodus-backend/docs/16-capabilities.md`;
 - hashed bundles under `/s/` are cached immutably; everything else falling
   through is the SSR shell, `no-store`.
 
@@ -201,7 +196,6 @@ superproject, and prints what it resolved:
 ```text
 resolving pinned commits ...
   nodus-backend  67665c2d32d58b7d77c46c1dbff123941a31a8a0
-  recommender    644323d00839747a460c075ad4dc372cdf6ffb3f
   sdk            cbfa15dd134d03e5a1390b69c08c5cbedfccbbd0
   server-sdk     48513110eeac2ddccb3831e5348780db3360854b
   web            684c58fd8e9977aec2f2fbd388ef0026fbf93ca6
@@ -450,7 +444,7 @@ full-page screenshot.
 
 `integration/.env` is generated from `.env.example` on the first `up.sh`,
 `build.sh` or `seed.sh`. Every `__GENERATE__` marker is replaced with
-`openssl rand -hex 32` (`TOKEN_ENC_KEY` with `openssl rand -base64 32`), and a
+`openssl rand -hex 32`, and a
 key added to `.env.example` later is filled into an existing `.env` without
 touching values that are already set. `.env` is git-ignored; secrets are never
 committed.
@@ -468,7 +462,7 @@ Notable knobs (all documented inline in `.env.example`):
   `is_disallowed_domain`).
 - `NODUS_ALLOW_PRIVATE_HOSTS` — comma-separated hosts the API may dial on
   private addresses; the peers task fills this with `mastodon` and `misskey`.
-- `NODUS_DRIVE_SHARE_SECRET`, `TOKEN_ENC_KEY` — capability and worker secret.
+- `NODUS_DRIVE_SHARE_SECRET` — share-link signing secret.
 - `LAB_BASE_URL` (e2e only) — the host origin node-side requests use.
 - `LAB_ORIGIN` (e2e only) — the canonical origin the browser drives, `https://nodus.test`.
 
@@ -509,7 +503,7 @@ follow-direction proofs from running today.
   survives client-side navigation.
 - Home, Local and Federated timelines; follow graph; posting; the account's own
   profile; `/api/v1/meta` capability handshake; drive share links.
-- All ten containers healthy, the seed script idempotent, and the Playwright
+- All eight containers healthy, the seed script idempotent, and the Playwright
   suite green with committed, container-rendered baselines.
 
 ## Honest limitations
@@ -526,22 +520,16 @@ follow-direction proofs from running today.
    the SDK defaults a bare host to `https://`, so after a reload the session
    restore calls `https://127.0.0.1:18080/...` and shows *"could not confirm the
    saved session"*. Specs navigate client-side (links, tabs) after signing in.
-3. **The recommended feed cannot reach the origin.** The engine validates
-   `X-Instance-Host` and rejects IPs and single-label names
-   (`recommender/crates/feeds/src/host.rs`), while the client sends the bare
-   host (`127.0.0.1`). `/api/v1/feed/*` answers 400 and the home screen shows an
-   orange *"discovery request failed"* banner. The home visual baseline includes
-   that banner; it is what the lab really renders.
-4. **The SSR sign-in path is unused.** The SSR host sets its session cookie
+3. **The SSR sign-in path is unused.** The SSR host sets its session cookie
    `Secure`, so a cookie set over http never comes back; the SPA's
    `localStorage` OAuth session is the working path. `/api/session` also rejects
    loopback hosts.
-5. **`scan`, `prune` and `calc` have no healthcheck.** They expose gRPC only.
+4. **`scan` and `prune` have no healthcheck.** They expose gRPC only.
    `podman ps` shows them running, and `up.sh` waits on the API, the origin and
    Postgres instead.
-6. **Port 8080 is not free on this machine**, hence 18080 here. On a clean host
+5. **Port 8080 is not free on this machine**, hence 18080 here. On a clean host
    the default is 8080 and `LAB_BASE_URL` is unnecessary.
-7. **`cargo build --locked` is unavailable**, which is visible in the build
+6. **`cargo build --locked` is unavailable**, which is visible in the build
    output rather than hidden.
 
 ## Troubleshooting
@@ -551,12 +539,11 @@ podman-compose -p nodus-lab --env-file integration/.env -f integration/compose.y
 podman-compose -p nodus-lab --env-file integration/.env -f integration/compose.yml logs -f nodus-api
 podman ps --filter name=nodus-lab    # docker compose cannot see this stack
 curl -s http://localhost:18080/api/v1/healthz
-podman restart nodus-lab-feed        # one role at a time, by design
+podman restart nodus-lab-api         # one role at a time, by design
 ```
 
 If `up.sh` times out, the usual causes are the port being taken (change
-`NODUS_HTTP_PORT`), `nodus-feed` or `nodus-calc` missing `TOKEN_ENC_KEY` (the
-script fills it), or a bootstrap race from stale volumes (run `reset.sh`).
+`NODUS_HTTP_PORT`) or a bootstrap race from stale volumes (run `reset.sh`).
 
 For host-side `cargo test`, run `eval "$(integration/scripts/test-db.sh)"`;
 `docs/dev-loop.md` explains why the lab database cannot be used and the

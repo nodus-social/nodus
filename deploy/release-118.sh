@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys the six per-role backend binaries to LXC 118 and rolls them back as a set.
+# Deploys the eight per-role backend binaries to LXC 118 and rolls them back as a set.
 #
 # Supersedes deploy-profiles.sh, which pushed one multi-role `nodus-server` for a
 # `nodus-backend.service` that no longer exists; its old binary would bind :3001 and fight
@@ -10,7 +10,7 @@ set -Eeuo pipefail
 HOST=${HOST:-root@hyper.luxuride.eu}
 CT=${CT:-118}
 # The published vocabulary is one array in one file, with its length in the type:
-# `pub const FEATURES: [&str; 65] = [`. Reading the length from source instead of pinning a
+# `pub const FEATURES: [&str; 72] = [`. Reading the length from source instead of pinning a
 # number here is what keeps this check honest — a release that installs an older image than
 # the checkout fails, and adding a name does not require remembering to edit this script.
 # The count the checkout says it publishes, or empty when the file cannot be read (the check
@@ -41,7 +41,7 @@ MIGRATIONS_MAX=${MIGRATIONS_MAX:-$(migrations_max_from_source)}
 DB_BACKUP_DIR=${DB_BACKUP_DIR:-/var/backups/nodus-host}
 MIN_DB_OBJECTS=${MIN_DB_OBJECTS:-100}
 SKIP_DB_BACKUP=${SKIP_DB_BACKUP:-0}
-ROLES=(calc scan prune feed media api)
+ROLES=(api media scan prune docs propagator sync-provider sync-listener)
 BACKUPS_READY=0
 
 log() { printf '%s\n' "$*"; }
@@ -58,8 +58,9 @@ usage() {
 usage: release-118.sh <artifact-dir> <stamp>
        release-118.sh --rollback <stamp>
 
-  artifact-dir  directory holding nodus-calc, nodus-scan, nodus-prune,
-                nodus-feed, nodus-media and nodus-api
+  artifact-dir  directory holding nodus-api, nodus-media, nodus-scan, nodus-prune,
+                nodus-docs, nodus-propagator, nodus-sync-provider and
+                nodus-sync-listener
   stamp         suffix for the backups: /usr/local/bin/<name>.bak-<stamp>, and the
                 database dump name /var/backups/nodus-host/nodus-<stamp>.dump
 
@@ -88,11 +89,11 @@ host_run() {
 
 cleanup_staging() {
     host_run <<'REMOTE'
-for n in nodus-calc nodus-scan nodus-prune nodus-feed nodus-media nodus-api; do
+for n in nodus-api nodus-media nodus-scan nodus-prune nodus-docs nodus-propagator nodus-sync-provider nodus-sync-listener; do
   rm -f "/root/$n.new"
 done
 pct exec "$CT" -- bash -c '
-  for n in nodus-calc nodus-scan nodus-prune nodus-feed nodus-media nodus-api; do
+  for n in nodus-api nodus-media nodus-scan nodus-prune nodus-docs nodus-propagator nodus-sync-provider nodus-sync-listener; do
     rm -f "/root/$n.new"
   done
 '
@@ -247,53 +248,6 @@ REMOTE
     done
 }
 
-# The feed and calc roles seal stored instance tokens with `TOKEN_ENC_KEY`. A host without
-# a usable key serves every `/api/v1/sync/*` call as 503 `sync_disabled` while
-# `/api/v1/meta` still advertises `sync_token`, and every health check stays green; CT 118
-# ran that way for days. Own the variable here: create it once when it is absent, never
-# overwrite an existing one, and refuse a value that is not a 32-byte base64 key. Rotating
-# it silently would orphan every token already sealed with it.
-token_key_preflight() {
-    local status
-    status=$(
-        host_run <<'REMOTE'
-pct exec "$CT" -- bash -c '
-  set -euo pipefail
-  file=/etc/nodus-backend.env
-  [ -f "$file" ] || { echo missing-env-file; exit 0; }
-  value=$(sed -n "s/^TOKEN_ENC_KEY=//p" "$file" | tail -n 1 | tr -d "[:space:]")
-  if [ -z "$value" ]; then
-    value=$(head -c 32 /dev/urandom | base64 | tr -d "\n")
-    printf "\nTOKEN_ENC_KEY=%s\n" "$value" >>"$file"
-    echo generated
-    exit 0
-  fi
-  if ! bytes=$(printf "%s" "$value" | base64 -d 2>/dev/null | wc -c); then
-    bytes=invalid
-  fi
-  echo "present:$(printf "%s" "$bytes" | tr -d " ")"
-'
-REMOTE
-    )
-    case $status in
-    generated) log "   TOKEN_ENC_KEY: absent, generated once into /etc/nodus-backend.env" ;;
-    present:32) log "   TOKEN_ENC_KEY: present, base64 of 32 bytes" ;;
-    missing-env-file)
-        log "FAIL: CT $CT has no /etc/nodus-backend.env, so TOKEN_ENC_KEY cannot be owned"
-        return 1
-        ;;
-    present:*)
-        log "FAIL: TOKEN_ENC_KEY is not a base64 32-byte key (decoded: ${status#present:});"
-        log "      refusing to overwrite it — inspect /etc/nodus-backend.env on CT $CT"
-        return 1
-        ;;
-    *)
-        log "FAIL: could not verify TOKEN_ENC_KEY on CT $CT (got '${status:-nothing}')"
-        return 1
-        ;;
-    esac
-}
-
 wait_active() {
     local role=$1 state
     for _ in $(seq 1 30); do
@@ -347,13 +301,20 @@ REMOTE
             return 1
         }
         ;;
-    feed | media)
-        case $role in feed) port=3002 ;; media) port=3003 ;; esac
+    media | docs | propagator | sync-provider)
+        case $role in
+        media) port=3003 ;;
+        docs) port=3006 ;;
+        propagator) port=3008 ;;
+        sync-provider) port=3010 ;;
+        esac
         for _ in $(seq 1 30); do
             up=$(
                 host_run "$role" <<'REMOTE'
 pct exec "$CT" -- bash -c '
-  case $1 in feed) p=3002;; media) p=3003;; esac
+  case $1 in
+  media) p=3003 ;; docs) p=3006 ;; propagator) p=3008 ;; sync-provider) p=3010 ;;
+  esac
   ss -ltn | grep -q ":$p " && echo up || true
 ' _ "$NAME"
 REMOTE
@@ -368,31 +329,35 @@ REMOTE
         code=$(
             host_run "$role" <<'REMOTE'
 pct exec "$CT" -- bash -c '
-  case $1 in feed) p=3002;; media) p=3003;; esac
+  case $1 in
+  media) p=3003 ;; docs) p=3006 ;; propagator) p=3008 ;; sync-provider) p=3010 ;;
+  esac
   curl -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:$p/healthz" || true
 ' _ "$NAME"
 REMOTE
         )
         # media answers 401 once NODUS_MEDIA_CLUSTER_TOKEN is configured: the probe is
         # gated by the cluster token, so any HTTP answer proves the listener is serving
-        # and the token is enforced. feed has no token and keeps answering 404.
+        # and the token is enforced. docs, propagator and sync-provider answer 200 /healthz.
         case $role in
-        media) want='404 or 401' ;;
-        *) want=404 ;;
-        esac
-        case "$code" in
-        404) ;;
-        401) [ "$role" = media ] || {
-            log "FAIL: $unit /healthz returned 401, want 404"
-            return 1
-        } ;;
+        media)
+            case "$code" in
+            404 | 401) ;;
+            *)
+                log "FAIL: $unit /healthz returned ${code:-nothing}, want 404 or 401"
+                return 1
+                ;;
+            esac
+            ;;
         *)
-            log "FAIL: $unit /healthz returned ${code:-nothing}, want $want"
-            return 1
+            [ "$code" = 200 ] || {
+                log "FAIL: $unit /healthz returned ${code:-nothing}, want 200"
+                return 1
+            }
             ;;
         esac
         ;;
-    calc | scan | prune)
+    scan | prune | sync-listener)
         for _ in $(seq 1 15); do
             sock=$(
                 host_run "$role" <<'REMOTE'
@@ -413,26 +378,6 @@ REMOTE
         log "FAIL: $unit logged ERROR or panicked in the last 2 minutes"
         return 1
     }
-    if [ "$role" = feed ]; then
-        # `/api/v1/meta` publishes `sync_token` on this unit's behalf; a feed without the
-        # sealing key still passes every health probe while the capability answers 503.
-        local key=ok
-        key=$(
-            host_run feed <<'REMOTE'
-pct exec "$CT" -- bash -c '
-  pid=$(pgrep -x nodus-feed | head -n 1)
-  value=$(tr "\0" "\n" < "/proc/$pid/environ" | sed -n "s/^TOKEN_ENC_KEY=//p" | head -n 1)
-  [ -n "$value" ] || { echo missing; exit 0; }
-  bytes=$(printf "%s" "$value" | base64 -d 2>/dev/null | wc -c | tr -d " ") || { echo invalid; exit 0; }
-  [ "$bytes" = 32 ] && echo ok || echo invalid
-'
-REMOTE
-        )
-        [ "$key" = ok ] || {
-            log "FAIL: nodus-feed has $key TOKEN_ENC_KEY; /api/v1/meta advertises sync_token but /api/v1/sync/* would answer 503 sync_disabled"
-            return 1
-        }
-    fi
     log "   $unit active (${port:+:$port }${code:+healthz $code})"
 }
 
@@ -699,7 +644,7 @@ REMOTE
         log "ROLLBACK FAILED: twin units did not restart"
         return 1
     }
-    log "rollback complete: all six units restarted, nodus-api /healthz=200"
+    log "rollback complete: all eight units restarted, nodus-api /healthz=200"
 }
 
 deploy_failed() {
@@ -731,7 +676,7 @@ print_summary() {
     log ""
     log "=== installed sha256 ==="
     for role in "${ROLES[@]}"; do
-        printf '   %-11s %s\n' "nodus-$role" "${INSTALLED_SHA[$role]}"
+        printf '   %-22s %s\n' "nodus-$role" "${INSTALLED_SHA[$role]}"
     done
     log "=== systemctl is-active ==="
     for role in "${ROLES[@]}"; do
@@ -742,9 +687,9 @@ pct exec "$CT" -- systemctl is-active "nodus-$NAME.service" 2>/dev/null || true
 REMOTE
             )"
     done
-    log "=== listeners (3001-3005) ==="
+    log "=== listeners (3001-3010) ==="
     host_run <<'REMOTE'
-pct exec "$CT" -- ss -ltn | grep -E ':300[1-5] ' || true
+pct exec "$CT" -- ss -ltn | grep -E ':(300[1-9]|3010) ' || true
 REMOTE
 }
 
@@ -793,7 +738,6 @@ main() {
     glibc_preflight
     runtime_prerequisites
     require_fresh_backups || exit 1
-    token_key_preflight || exit 1
 
     declare -gA INSTALLED_SHA=()
     trap 'deploy_failed $?' ERR

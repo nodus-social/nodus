@@ -77,7 +77,7 @@ else
     printf 'pin gate: skipped (cargo or deploy/check-pins.sh unavailable)\n'
 fi
 
-SUBMODULES="nodus-backend recommender sdk server-sdk web"
+SUBMODULES="nodus-backend sdk server-sdk web"
 BUILD_CONTEXT_DIR="$INTEGRATION_DIR/volumes/build-context"
 
 # The recorded gitlink is authoritative for every submodule; the lab builds exactly

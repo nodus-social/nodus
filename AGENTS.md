@@ -9,7 +9,6 @@ This file records the repository boundaries, lint/CI rules, runtime invariants, 
 | `.` | `nodus` | — | Superproject, devcontainer, integration lab, deploy scripts, CI. |
 | `sdk/` | `nodus-sdk` | 2024 | Nodus-first client SDK: canonical HTTP/WS/SSE transport (`nodus-protocol`), thin Mastodon/Misskey adapters (`default = ["mastodon", "misskey"]`), `AppState` & `Command` state machine (`LinkedChunk`, LRU cache, `SendQueue`, `SyncService`, `WeakSdk`). |
 | `server-sdk/` | `nodus-server-sdk` | 2024 | Server-side ActivityPub core, federation, extensions, service auth. |
-| `recommender/` | `nodus-recommender` | 2024 | Recommendation engine, sync worker, feeds/calculator services, pgvector migrations. |
 | `nodus-backend/` | `nodus-backend` | **2021** | Instance server API, auth/OIDC, storage/migrations, gRPC services, federation & backfill. |
 | `web/` | `nodus-web` | 2024 | Leptos SSR/CSR frontend (`nodus-web-server` + `nodus-web-client` wasm32). Renders SDK state; owns no scoring logic. |
 | `docs/` | `nodus-docs` | Astro 7 / Deno 2 | 5-book Astro Starlight MDX portal (About Nodus, Hosting, Protocols, Backend, Frontend/APIs/SDK) + XML spec compiler emitting `protocol.json` verified by Rust tests in `server-sdk` and `nodus-backend`. |
@@ -17,7 +16,8 @@ This file records the repository boundaries, lint/CI rules, runtime invariants, 
 
 Key rules:
 - **`nodus-backend` is Rust edition 2021**: do **not** use `let` chains (`if let ... && ...`); use nested `if let`.
-- **Dependency push order**: always push `sdk/` and `server-sdk/` **before** `recommender/`, `nodus-backend/`, and `web/` (downstream CI workflows check out `sdk@main`, `server-sdk@main`, and `nodus-backend@main`).
+- **Legacy recommender retired**: `recommender/` (`nodus-recommender`, `nodus-feed` / `nodus-calc`) is archived and removed from this superproject pending a redesign; do not add it back to scripts, deploy, CI, or docs as an active service.
+- **Dependency push order**: always push `sdk/` and `server-sdk/` **before** `nodus-backend/` and `web/` (downstream CI workflows check out `sdk@main`, `server-sdk@main`, and `nodus-backend@main`).
 - **Root git cleanliness**: in the root `nodus` repo, never commit `.devcontainer/devcontainer.json`, `.devcontainer/devcontainer.json.bak`, or accidental submodule gitlink changes unless explicitly asked.
 
 ## 2. Strict Lint, Format, Test & CI Policy
@@ -59,7 +59,7 @@ Key rules:
 
 ## 4. Backend (`nodus-backend/`) Invariants
 
-- **Services & images**: 10 published role images — `api`, `media`, `feed`, `scan`, `prune`, `calc`, `docs` (OpenAPI/API documentation), `propagator` (internal gRPC push/propagation between services), `sync-provider` (Nodus Sync Protocol v1 provider HTTP/SSE/WS service on `:3010`), and `sync-listener` (Nodus Sync Protocol v1 subscriber worker with gRPC control) — plus the `nodus` umbrella binary (`services/nodus`).
+- **Services & images**: 8 published role images — `api`, `media`, `scan`, `prune`, `docs` (OpenAPI/API documentation), `propagator` (internal gRPC push/propagation between services), `sync-provider` (Nodus Sync Protocol v1 provider HTTP/SSE/WS service on `:3010`), and `sync-listener` (Nodus Sync Protocol v1 subscriber worker with gRPC control) — plus the `nodus` umbrella binary (`services/nodus`).
 - **Nodus Sync Protocol v1 (`nodus.sync.v1`)**:
   - Shared wire DTOs, SHA-256 bucket digests, catch-up coalescer, and `GapTracker` live in `server-sdk/crates/sync-protocol` (re-exported via `nodus-server-sdk` feature `sync`).
   - Storage & compaction (`0097_nodus_sync_protocol.sql`, `crates/store/src/sync.rs`, `crates/prune/src/run.rs`): `sync_meta`, `sync_entity_version`, `sync_event` (7-day retention via `NODUS_SYNC_EVENT_RETENTION_SECS`, compacting `log_floor_seq`), `sync_lease`, `sync_subscription`, and `sync_remote_version`.
@@ -84,7 +84,7 @@ Key rules:
 ## 5. Production Deployment Guardrails
 
 Production lives on `root@hyper.luxuride.eu` (`https://nodus.luxuride.eu`):
-- **CT 118**: `docker-compose -f /etc/nodus/compose.yml` running 10 containers (`api`, `api2`, `media`, `media2`, `feed`, `scan`, `prune`, `calc`, `docs`, `propagator`).
+- **CT 118**: `docker-compose -f /etc/nodus/compose.yml` running 8 containers (`api`, `api2`, `media`, `media2`, `scan`, `prune`, `docs`, `propagator`).
   - Disk `/` is only ~7.8 GB: prune unused images (`docker image prune -f`) before/after pulls.
   - **Never** extract the `nodus-web` Docker image onto CT 118 `/`.
 - **CT 100**: `nodus-ssr.service` executes **`/usr/local/bin/nodus-server`** (`root:root 0755`) and serves `/srv/nodus/` (`caddy:caddy`).

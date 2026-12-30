@@ -183,7 +183,7 @@ export STUB_TWIN_STATE=restarted
 export STUB_HEALTH_CODE=200
 do_rollback rollback-stamp >"$WORK/rollback.log" 2>&1 ||
     fail "do_rollback failed with the stubbed health checks"
-grep -q 'rollback complete: all six units restarted' "$WORK/rollback.log" ||
+grep -q 'rollback complete: all eight units restarted' "$WORK/rollback.log" ||
     fail "do_rollback did not report completion"
 healthz_call=''
 api2_call=''
@@ -264,11 +264,11 @@ compare_line=$(line_of "$RELEASE" '        [ "$count" = "$EXPECTED_FEATURES" ] |
 # --- print_summary shows the twin listeners :3004 and :3005 -------------------------
 reset_stub
 # shellcheck disable=SC2034 # read by the sourced print_summary
-declare -A INSTALLED_SHA=([calc]=sha [scan]=sha [prune]=sha [feed]=sha [media]=sha [api]=sha)
+declare -A INSTALLED_SHA=([api]=sha [media]=sha [scan]=sha [prune]=sha [docs]=sha [propagator]=sha [sync - provider]=sha [sync - listener]=sha)
 print_summary >"$WORK/summary.log" 2>&1 || fail "print_summary failed with the stubbed ssh"
-grep -q '=== listeners (3001-3005) ===' "$WORK/summary.log" ||
-    fail "print_summary heading does not name 3001-3005"
-grep -qF ':300[1-5] ' "$STUB_DIR"/*.script ||
+grep -q '=== listeners (3001-3010) ===' "$WORK/summary.log" ||
+    fail "print_summary heading does not name 3001-3010"
+grep -qF ':(300[1-9]|3010) ' "$STUB_DIR"/*.script ||
     fail "print_summary does not include the twin ports :3004 and :3005"
 
 printf 'ok: release-118.sh stubbed checks passed\n'

@@ -4,8 +4,7 @@
 #   integration/scripts/dev.sh infra          start Postgres + Valkey with host ports
 #   integration/scripts/dev.sh infra down     stop them, keeping the volumes
 #   integration/scripts/dev.sh api            run nodus-api on the host (3300)
-#   integration/scripts/dev.sh feed           run nodus-feed on the host (3303)
-#   integration/scripts/dev.sh worker [role]  run media (default), scan, prune or calc
+#   integration/scripts/dev.sh worker [role]  run media (default), scan or prune
 #   integration/scripts/dev.sh web [--ssr]    trunk serve (default) or the SSR shell (3301)
 #
 # The containers are the same ones the full lab uses: Postgres holds the same
@@ -17,9 +16,9 @@
 #
 # Ports (override with the environment):
 #   NODUS_DEV_API_PORT=3300     NODUS_DEV_WEB_PORT=3301
-#   NODUS_DEV_MEDIA_PORT=3302   NODUS_DEV_FEED_PORT=3303
+#   NODUS_DEV_MEDIA_PORT=3302
 #   NODUS_DEV_DB_PORT=55432     NODUS_DEV_VALKEY_PORT=56379
-#   NODUS_DEV_SCAN_PORT=3310    NODUS_DEV_PRUNE_PORT=3311  NODUS_DEV_CALC_PORT=3312
+#   NODUS_DEV_SCAN_PORT=3310    NODUS_DEV_PRUNE_PORT=3311
 #
 # There is no file watcher: cargo and trunk rebuild on the next command, and a
 # host process keeps the binary it started with. Restart the mode after a
@@ -46,18 +45,16 @@ WEB_MANIFEST="$REPO_DIR/web/Cargo.toml"
 API_PORT=${NODUS_DEV_API_PORT:-3300}
 WEB_PORT=${NODUS_DEV_WEB_PORT:-3301}
 MEDIA_PORT=${NODUS_DEV_MEDIA_PORT:-3302}
-FEED_PORT=${NODUS_DEV_FEED_PORT:-3303}
 DB_PORT=${NODUS_DEV_DB_PORT:-55432}
 VALKEY_PORT=${NODUS_DEV_VALKEY_PORT:-56379}
 SCAN_PORT=${NODUS_DEV_SCAN_PORT:-3310}
 PRUNE_PORT=${NODUS_DEV_PRUNE_PORT:-3311}
-CALC_PORT=${NODUS_DEV_CALC_PORT:-3312}
 
 export NODUS_DEV_DB_PORT=$DB_PORT
 export NODUS_DEV_VALKEY_PORT=$VALKEY_PORT
 
 usage() {
-    sed -n '2,26p' "$SCRIPT_DIR/dev.sh" | sed 's/^# \{0,1\}//'
+    sed -n '2,25p' "$SCRIPT_DIR/dev.sh" | sed 's/^# \{0,1\}//'
 }
 
 die() {
@@ -221,8 +218,6 @@ export_common_env() {
     NODUS_BOOTSTRAP_USERNAME=$(env_value NODUS_BOOTSTRAP_USERNAME)
     export NODUS_BOOTSTRAP_PASSWORD
     NODUS_BOOTSTRAP_PASSWORD=$(env_value NODUS_BOOTSTRAP_PASSWORD)
-    export TOKEN_ENC_KEY
-    TOKEN_ENC_KEY=$(env_value TOKEN_ENC_KEY)
 }
 
 build_backend() {
@@ -251,17 +246,6 @@ run_api() {
     exec "$TARGET_DIR/debug/nodus-api"
 }
 
-run_feed() {
-    WHAT_COMMAND="feed"
-    require_infra
-    require_port_free "$FEED_PORT" "feed" "NODUS_DEV_FEED_PORT"
-    export_common_env
-    export NODUS_BIND="127.0.0.1:$FEED_PORT"
-    build_backend nodus-feed nodus-feed
-    printf 'dev.sh: feed on http://localhost:%s\n' "$FEED_PORT"
-    exec "$TARGET_DIR/debug/nodus-feed"
-}
-
 run_worker() {
     role=${1:-media}
     case $role in
@@ -283,14 +267,8 @@ run_worker() {
         port=$PRUNE_PORT
         knob=NODUS_DEV_PRUNE_PORT
         ;;
-    calc)
-        package=nodus-calc
-        bin=nodus-calc
-        port=$CALC_PORT
-        knob=NODUS_DEV_CALC_PORT
-        ;;
     *)
-        die "unknown worker role: $role (expected media, scan, prune or calc)"
+        die "unknown worker role: $role (expected media, scan or prune)"
         ;;
     esac
     WHAT_COMMAND="worker $role"
@@ -300,7 +278,7 @@ run_worker() {
     if [ "$role" = media ]; then
         export NODUS_BIND="127.0.0.1:$port"
     else
-        # scan/prune/calc only expose their gRPC control listener.
+        # scan/prune only expose their gRPC control listener.
         export NODUS_TELEMETRY_BIND="127.0.0.1:$port"
     fi
     build_backend "$package" "$bin"
@@ -382,9 +360,6 @@ infra)
     ;;
 api)
     run_api
-    ;;
-feed)
-    run_feed
     ;;
 worker)
     shift

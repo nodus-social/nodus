@@ -178,8 +178,8 @@ Re-run:
 integration/scripts/up.sh && integration/scripts/peers.sh up
 # or, with the core lab already running:
 integration/scripts/ca.sh export
-docker restart nodus-lab-api nodus-lab-media-worker nodus-lab-feed \
-  nodus-lab-scan nodus-lab-prune nodus-lab-calc \
+docker restart nodus-lab-api nodus-lab-media-worker \
+  nodus-lab-scan nodus-lab-prune \
   nodus-lab-mastodon nodus-lab-mastodon-sidekiq nodus-lab-misskey
 ```
 
@@ -215,8 +215,8 @@ docker exec nodus-lab-mastodon ruby -e \
 docker exec nodus-lab-misskey node -e \
   'fetch("https://nodus.test/api/v1/meta").then(r=>r.text()).then(console.log)'
 # both print:
-# {"api":"1","contract":"0.1.0","min_contract":"0.1.0",
-#  "features":["feed_accounts","events","sync_token"]}
+# {"api":"1","contract":"0.4.0","min_contract":"0.4.0",
+#  "features":["admin","moderation", ..., "attendance"]}   // 72 names
 
 docker exec nodus-lab-mastodon ruby -e \
   'require "net/http"; r = Net::HTTP.get_response(URI("https://nodus.test/.well-known/webfinger?resource=acct:ada@nodus.test.test")); puts r.code; puts r.body'
@@ -266,7 +266,7 @@ same concatenated-bundle trick the Mastodon services use applies unchanged:
 
 | service | how |
 | --- | --- |
-| `nodus-api`, `nodus-media-worker`, `nodus-feed`, `nodus-scan`, `nodus-prune`, `nodus-calc` | `entrypoint: [tini, --, /opt/nodus/bin/lab-ca-entrypoint.sh]` from the `x-nodus-service` anchor; the script appends `/certs/nodus-lab-ca.crt` to the image bundle and writes `/tmp/nodus-lab-ca-bundle.crt`, which `SSL_CERT_FILE` names |
+| `nodus-api`, `nodus-media-worker`, `nodus-scan`, `nodus-prune` | `entrypoint: [tini, --, /opt/nodus/bin/lab-ca-entrypoint.sh]` from the `x-nodus-service` anchor; the script appends `/certs/nodus-lab-ca.crt` to the image bundle and writes `/tmp/nodus-lab-ca-bundle.crt`, which `SSL_CERT_FILE` names |
 
 Verified from the API's own process, not by assumption — the container's
 `curl` proves the CA and the route, and a resolve through the API proves the

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Runs once when the container is created.
 #
-# Installs what the three sibling projects need beyond the base image:
+# Installs what the sibling projects need beyond the base image:
 #   * wasm32 target + trunk  -> web/  (Leptos client)
-#   * docker + compose       -> recommender/ (Postgres for local development)
+#   * docker + compose       -> integration/ lab containers (optional)
 #
 # Everything here is idempotent so it can be re-run by hand.
 set -euo pipefail
@@ -51,17 +51,12 @@ echo "== npm packages =="
     echo "npm install did not finish; the first cargo build will retry it" >&2
 }
 
-# The docker CLI is only needed to drive the recommender's Postgres. The socket is mounted
-# regardless, so the check is about the client, not about access.
+# The docker CLI is used by the integration lab's compose stack (integration/compose.yml).
+# The socket is mounted regardless, so the check is about the client, not about access.
 if command -v docker >/dev/null 2>&1; then
     echo "== docker (shared host daemon) =="
     docker --version
     docker compose version || true
-
-    echo "== postgres =="
-    docker compose -f recommender/compose.yml up -d || {
-        echo "postgres did not start; run 'docker compose -f recommender/compose.yml up -d' later" >&2
-    }
 else
     echo "== docker: no CLI in the image; the host daemon is still reachable at /var/run/docker.sock =="
 fi

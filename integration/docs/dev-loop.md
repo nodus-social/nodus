@@ -5,7 +5,7 @@ data, so they are two ways to run one stack, not two stacks.
 
 | | Host loop | Full stack |
 |---|---|---|
-| Runs | Postgres + Valkey in containers; `nodus` roles and the web client on the host | all ten containers |
+| Runs | Postgres + Valkey in containers; `nodus` roles and the web client on the host | all eight containers |
 | Code comes from | your working tree, built by cargo/trunk on the host | the committed pins, or the working tree with `LAB_BUILD_FROM_WORKTREE=1` |
 | Restart cost | seconds (debug build + process restart) | an image rebuild |
 | Federation / peers | no | yes |
@@ -31,8 +31,7 @@ Then, in separate terminals:
 
 ```sh
 integration/scripts/dev.sh api           # http://localhost:3300
-integration/scripts/dev.sh feed          # http://localhost:3303, optional
-integration/scripts/dev.sh worker media  # media, scan, prune or calc
+integration/scripts/dev.sh worker media  # media, scan or prune
 integration/scripts/dev.sh web           # trunk serve on http://localhost:3301
 ```
 

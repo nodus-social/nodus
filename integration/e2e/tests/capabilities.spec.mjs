@@ -49,7 +49,7 @@ async function serverDocument(request, token, path) {
 /// the client gates on, so the first paint needs no probe. This walks the JSON
 /// for a string array holding the vocabulary `bridge::feature` is asked about.
 function featureList(carried) {
-  const wanted = ['admin', 'moderation', 'drive', 'feed_accounts'];
+  const wanted = ['admin', 'moderation', 'protocol', 'groups'];
   const queue = [carried];
   while (queue.length > 0) {
     const node = queue.shift();

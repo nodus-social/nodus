@@ -30,9 +30,9 @@ ROOT=$(
 # shellcheck source=pins.sh
 . "$ROOT/deploy/pins.sh"
 
-# Every submodule is staged because path dependencies cross them: `recommender` and `web`
-# use ../sdk, `nodus-backend` uses ../server-sdk.
-SUBMODULES="nodus-backend recommender sdk server-sdk web"
+# Every submodule is staged because path dependencies cross them: `web` uses ../sdk,
+# `nodus-backend` uses ../server-sdk.
+SUBMODULES="nodus-backend sdk server-sdk web"
 CACHE=${NODUS_CHECK_PINS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nodus-check-pins}
 SRC=$CACHE/src
 TARGET=$CACHE/target
@@ -147,18 +147,17 @@ run_check() {
 }
 
 if ! command -v cargo >/dev/null 2>&1; then
-    for label in sdk server-sdk recommender nodus-backend web web-client; do
+    for label in sdk server-sdk nodus-backend web web-client; do
         skip "$label" "cargo is not on PATH"
     done
 elif ! command -v rustc >/dev/null 2>&1; then
-    for label in sdk server-sdk recommender nodus-backend web web-client; do
+    for label in sdk server-sdk nodus-backend web web-client; do
         skip "$label" "rustc is not on PATH"
     done
 else
     run_check sdk "$SRC/sdk" check --workspace --all-targets
     run_check server-sdk "$SRC/server-sdk" check --workspace --all-targets \
         --all-features
-    run_check recommender "$SRC/recommender" check --workspace --all-targets
     run_check nodus-backend "$SRC/nodus-backend" check --workspace --all-targets
 
     # nodus-web-client depends on wasm-bindgen/web-sys and only compiles for the wasm
